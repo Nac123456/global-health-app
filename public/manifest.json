@@ -1,0 +1,9 @@
+﻿{
+  "name": "G-LIFE Global Healthcare AI",
+  "short_name": "G-LIFE",
+  "description": "AI ผู้ช่วยดูแลสุขภาพและเพื่อนคู่ใจระดับโลก ฟรีสำหรับทุกคน",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#db2777"
+}

@@ -1,69 +1,78 @@
-import Image from "next/image";
+﻿'use client';
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import AuthProfileModule, { GlifeSessionUser } from '@/components/modules/AuthProfileModule';
+import MimiCompanionModule from '@/components/modules/MimiCompanionModule';
+import HealthScreeningModule from '@/components/modules/HealthScreeningModule';
+import HealthVitalsModule from '@/components/modules/HealthVitalsModule';
+import EmergencySosModule from '@/components/modules/EmergencySosModule';
+import GlobalGuardBanner from '@/components/core/GlobalGuardBanner';
 
-export default function Home() {
+type AppMenu = 'mimi' | 'screening' | 'vitals' | 'sos';
+
+export default function GlifeMainPage() {
+  const [user, setUser] = useState<GlifeSessionUser | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [activeMenu, setActiveMenu] = useState<AppMenu>('mimi');
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('glife_active_user');
+      if (saved) setUser(JSON.parse(saved));
+    } catch {}
+    setReady(true);
+  }, []);
+
+  const handleLogout = () => {
+    localStorage.removeItem('glife_active_user');
+    setUser(null);
+    setEditing(false);
+  };
+
+  if (!ready) return null;
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="min-h-screen bg-slate-950 text-slate-100 px-4 py-5 flex flex-col justify-between">
+      <header className="max-w-2xl w-full mx-auto flex flex-wrap items-center justify-between gap-2 pb-4">
+        <div className="flex items-center gap-2">
+          <span className="text-xl font-extrabold bg-gradient-to-r from-pink-400 to-indigo-400 bg-clip-text text-transparent">G-LIFE</span>
+          <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-slate-400">Global Care</span>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+
+        {user && !editing && (
+          <nav className="flex flex-wrap items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+            <button type="button" onClick={() => setActiveMenu('mimi')} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${activeMenu === 'mimi' ? 'bg-pink-600 text-white' : 'text-slate-300'}`}>💖 มีมี่คู่ใจ</button>
+            <button type="button" onClick={() => setActiveMenu('screening')} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${activeMenu === 'screening' ? 'bg-emerald-600 text-white' : 'text-slate-300'}`}>🩺 คัดกรอง</button>
+            <button type="button" onClick={() => setActiveMenu('vitals')} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${activeMenu === 'vitals' ? 'bg-amber-600 text-slate-950' : 'text-slate-300'}`}>💓 ความดัน/ยา</button>
+            <button type="button" onClick={() => setActiveMenu('sos')} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${activeMenu === 'sos' ? 'bg-rose-600 text-white' : 'text-slate-300'}`}>🚨 SOS</button>
+          </nav>
+        )}
+
+        <Link href="/lab" className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300 font-semibold">
+          🛠️ หน้าทดสอบรวม (/lab)
+        </Link>
+      </header>
+
+      <GlobalGuardBanner />
+
+      <div className="w-full my-auto">
+        {!user || editing ? (
+          <AuthProfileModule initialUser={editing ? user : null} onSuccess={(u) => { setUser(u); setEditing(false); setActiveMenu('mimi'); }} onCancelEdit={editing ? () => setEditing(false) : undefined} />
+        ) : activeMenu === 'mimi' ? (
+          <MimiCompanionModule user={user} onEditProfile={() => setEditing(true)} onLogout={handleLogout} />
+        ) : activeMenu === 'screening' ? (
+          <HealthScreeningModule user={user} />
+        ) : activeMenu === 'vitals' ? (
+          <HealthVitalsModule user={user} />
+        ) : (
+          <EmergencySosModule user={user} />
+        )}
+      </div>
+
+      <footer className="max-w-2xl w-full mx-auto pt-4 text-center text-[11px] text-slate-500">
+        G-LIFE Global Healthcare Platform • โครงสร้างโมดูลมาตรฐานสากล & เข้ารหัส AES-256
+      </footer>
+    </main>
   );
 }
