@@ -144,9 +144,7 @@ export default function GlifeMainPage() {
         )}
       </div>
 
-      <footer className="max-w-xl w-full mx-auto pt-3 text-center">
-        <span className="text-[11px] font-medium text-slate-500">G-LIFE Global Healthcare</span>
-      </footer>
+      
     </main>
   );
 }
