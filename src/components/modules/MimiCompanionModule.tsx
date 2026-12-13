@@ -95,9 +95,7 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
   };
 
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
-  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const speakMsg = (id: string, txt: string) => {
-    setVoiceStatus(null);
     setVoiceStatus(null);
     if (speakingId === id) { stopAudio(); return; }
     stopAudio(); setSpeakingId(id);
