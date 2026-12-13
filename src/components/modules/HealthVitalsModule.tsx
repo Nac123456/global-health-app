@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import React, { useState } from 'react';
 import GlifeModuleTemplate from '@/components/core/GlifeModuleTemplate';
 import { safeGlobalFetch } from '@/lib/glife-global-core';
@@ -48,7 +48,6 @@ export default function HealthVitalsModule({ user }: { user: GlifeSessionUser })
       icon="💓"
       title={`บันทึกความดัน น้ำตาล & เตือนทานยา (${user.displayName})`}
       subtitle="ดักจับค่าความดัน/น้ำตาลวิกฤตอัตโนมัติ • รองรับการทำงานออฟไลน์เมื่อไม่มีเน็ต"
-      accentColor="amber"
     >
       <form onSubmit={handleSaveVitals} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

@@ -1,158 +1,152 @@
 'use client';
-
-import React, { useEffect, useState } from 'react';
-import GlifeGraphicTemplate, { type GlifeTemplateMeta } from '@/components/core/GlifeGraphicTemplate';
-import AuthProfileModule, { type GlifeSessionUser } from '@/components/modules/AuthProfileModule';
+import React, { useState, useEffect } from 'react';
+import AuthProfileModule, { GlifeSessionUser } from '@/components/modules/AuthProfileModule';
 import MimiCompanionModule from '@/components/modules/MimiCompanionModule';
+import HealthScreeningModule from '@/components/modules/HealthScreeningModule';
+import HealthVitalsModule from '@/components/modules/HealthVitalsModule';
 import GlobalCloudWalletModule from '@/components/modules/GlobalCloudWalletModule';
+import EmergencySosModule from '@/components/modules/EmergencySosModule';
+import GlobalGuardBanner from '@/components/core/GlobalGuardBanner';
+import { TemplateNavTab } from '@/components/core/GlifeModuleTemplate';
+import { GLOBAL_LANGUAGES, GlifeLangCode, detectAutoLanguage, tGlobal } from '@/lib/glife-i18n';
 
-const GLIFE_USER_STORAGE_KEY = 'glife_logged_in_user_v1';
+type AppMenu = 'mimi' | 'screening' | 'vitals' | 'wallet' | 'sos';
 
-function loadSavedUser(): GlifeSessionUser | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(GLIFE_USER_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as GlifeSessionUser) : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveUserSession(u: GlifeSessionUser | null) {
-  if (typeof window === 'undefined') return;
-  try {
-    if (u) {
-      window.localStorage.setItem(GLIFE_USER_STORAGE_KEY, JSON.stringify(u));
-    } else {
-      window.localStorage.removeItem(GLIFE_USER_STORAGE_KEY);
-    }
-  } catch {}
-}
-
-function getUserDisplayLabel(u: GlifeSessionUser): string {
-  const anyUser = u as unknown as Record<string, unknown>;
-  const candidates = [
-    anyUser.displayName,
-    anyUser.fullName,
-    anyUser.username,
-    anyUser.userName,
-    anyUser.nickname,
-    anyUser.memberId,
-    anyUser.id,
-  ];
-  for (const val of candidates) {
-    if (typeof val === 'string' && val.trim().length > 0) {
-      return val.trim();
-    }
-  }
-  return 'สมาชิก G-LIFE';
-}
-
-export default function HomePage() {
+export default function GlifeMainPage() {
   const [user, setUser] = useState<GlifeSessionUser | null>(null);
-  const [editing, setEditing] = useState<boolean>(false);
-  const [activeView, setActiveView] = useState<'mimi' | 'wallet'>('mimi');
-  const [hydrated, setHydrated] = useState<boolean>(false);
+  const [editing, setEditing] = useState(false);
+  const [activeMenu, setActiveMenu] = useState<AppMenu>('mimi');
+  const [lang, setLang] = useState<GlifeLangCode>('th');
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const saved = loadSavedUser();
-    if (saved) {
-      setUser(saved);
-      setActiveView('mimi');
-    }
-    setHydrated(true);
+    try {
+      const savedUser = localStorage.getItem('glife_active_user');
+      if (savedUser) setUser(JSON.parse(savedUser));
+      const savedLang = localStorage.getItem('glife_global_lang') as GlifeLangCode | null;
+      if (savedLang && GLOBAL_LANGUAGES.some((l) => l.code === savedLang)) {
+        setLang(savedLang);
+      } else {
+        setLang(detectAutoLanguage());
+      }
+    } catch {}
+    setReady(true);
   }, []);
 
-  const handleAuthSuccess = (loggedInUser: GlifeSessionUser) => {
-    saveUserSession(loggedInUser);
-    setUser(loggedInUser);
-    setEditing(false);
-    setActiveView('mimi');
+  const handleChangeLang = (nextLang: GlifeLangCode) => {
+    setLang(nextLang);
+    try {
+      localStorage.setItem('glife_global_lang', nextLang);
+    } catch {}
   };
 
   const handleLogout = () => {
-    saveUserSession(null);
+    localStorage.removeItem('glife_active_user');
     setUser(null);
     setEditing(false);
-    setActiveView('mimi');
   };
 
-  if (!hydrated) {
-    return null;
-  }
+  if (!ready) return null;
 
-  const templateMeta = {
-    moduleId: user ? `GLIFE-${activeView.toUpperCase()}` : 'GLIFE-AUTH',
-    moduleName: user
-      ? activeView === 'wallet'
-        ? 'Global Cloud Wallet'
-        : 'Mimi Companion'
-      : 'G-LIFE Member & OTP',
-    title: 'G-LIFE',
-    subtitle: user ? `ผู้ใช้งาน: ${getUserDisplayLabel(user)}` : 'Global Healthcare & AI Companion',
-  } as GlifeTemplateMeta;
+  const menuTabs: TemplateNavTab[] = [
+    { id: 'mimi', label: tGlobal(lang, 'menuMimi'), active: activeMenu === 'mimi', onClick: () => setActiveMenu('mimi') },
+    { id: 'screening', label: tGlobal(lang, 'menuScreen'), active: activeMenu === 'screening', onClick: () => setActiveMenu('screening') },
+    { id: 'vitals', label: tGlobal(lang, 'menuVitals'), active: activeMenu === 'vitals', onClick: () => setActiveMenu('vitals') },
+    { id: 'wallet', label: tGlobal(lang, 'menuWallet'), active: activeMenu === 'wallet', onClick: () => setActiveMenu('wallet') },
+    { id: 'sos', label: tGlobal(lang, 'menuSos'), active: activeMenu === 'sos', onClick: () => setActiveMenu('sos') },
+  ];
 
   return (
-    <GlifeGraphicTemplate meta={templateMeta}>
-      {!user || editing ? (
-        <AuthProfileModule
-          initialUser={user}
-          onSuccess={handleAuthSuccess}
-          onCancelEdit={() => {
-            setEditing(false);
-            if (user) setActiveView('mimi');
-          }}
-          onBackToMimi={() => {
-            setEditing(false);
-            if (user) setActiveView('mimi');
-          }}
-        />
-      ) : (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-            <div className="text-sm font-medium text-slate-700">
-              ผู้ใช้งาน: <span className="font-bold text-emerald-700">{getUserDisplayLabel(user)}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveView('mimi')}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
-                  activeView === 'mimi'
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                มีมี่ (Mimi)
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('wallet')}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
-                  activeView === 'wallet'
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                กระเป๋า (Wallet)
-              </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-              >
-                ออกจากระบบ
-              </button>
-            </div>
-          </div>
+    <main dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-950 text-slate-100 px-3 py-4 flex flex-col justify-between">
+      <header className="max-w-xl w-full mx-auto flex items-center justify-between pb-3">
+        <span className="text-lg font-extrabold bg-gradient-to-r from-pink-400 to-indigo-400 bg-clip-text text-transparent">
+          G-LIFE
+        </span>
 
-          {activeView === 'wallet' ? (
-            <GlobalCloudWalletModule user={user} />
-          ) : (
-            <MimiCompanionModule user={user} />
-          )}
-        </div>
-      )}
-    </GlifeGraphicTemplate>
+        <select
+          value={lang}
+          onChange={(e) => handleChangeLang(e.target.value as GlifeLangCode)}
+          aria-label="เลือกภาษาทั่วโลก"
+          className="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-xs text-slate-200 font-semibold focus:outline-none"
+        >
+          {GLOBAL_LANGUAGES.map((l) => (
+            <option key={l.code} value={l.code}>
+              {l.flag} {l.label} ({l.currency})
+            </option>
+          ))}
+        </select>
+      </header>
+
+      <GlobalGuardBanner />
+
+      <div className="w-full my-auto">
+        {!user || editing ? (
+          <AuthProfileModule
+            initialUser={editing ? user : null}
+            onSuccess={(u) => {
+              setUser(u);
+              setEditing(false);
+              setActiveMenu('mimi');
+            }}
+            onCancelEdit={editing ? () => setEditing(false) : undefined}
+          />
+        ) : activeMenu === 'mimi' ? (
+          <MimiCompanionModule
+            user={user}
+            tabs={menuTabs}
+            onEditProfile={() => setEditing(true)}
+            onLogout={handleLogout}
+          />
+        ) : activeMenu === 'screening' ? (
+          <div className="space-y-2">
+            <div className="max-w-xl mx-auto flex gap-1.5 overflow-x-auto pb-1">
+              {menuTabs.map((t) => (
+                <button key={t.id} type="button" onClick={t.onClick} className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ${t.active ? 'bg-pink-600 text-white' : 'bg-slate-900 text-slate-300'}`}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <HealthScreeningModule user={user} />
+          </div>
+        ) : activeMenu === 'vitals' ? (
+          <div className="space-y-2">
+            <div className="max-w-xl mx-auto flex gap-1.5 overflow-x-auto pb-1">
+              {menuTabs.map((t) => (
+                <button key={t.id} type="button" onClick={t.onClick} className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ${t.active ? 'bg-pink-600 text-white' : 'bg-slate-900 text-slate-300'}`}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <HealthVitalsModule user={user} />
+          </div>
+        ) : activeMenu === 'wallet' ? (
+          <div className="space-y-2">
+            <div className="max-w-xl mx-auto flex gap-1.5 overflow-x-auto pb-1">
+              {menuTabs.map((t) => (
+                <button key={t.id} type="button" onClick={t.onClick} className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ${t.active ? 'bg-pink-600 text-white' : 'bg-slate-900 text-slate-300'}`}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <GlobalCloudWalletModule user={user} lang={lang} />
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="max-w-xl mx-auto flex gap-1.5 overflow-x-auto pb-1">
+              {menuTabs.map((t) => (
+                <button key={t.id} type="button" onClick={t.onClick} className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ${t.active ? 'bg-pink-600 text-white' : 'bg-slate-900 text-slate-300'}`}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <EmergencySosModule user={user} />
+          </div>
+        )}
+      </div>
+
+      <footer className="max-w-xl w-full mx-auto pt-3 text-center">
+        <span className="text-[11px] font-medium text-slate-500">G-LIFE Global Healthcare</span>
+      </footer>
+    </main>
   );
 }

@@ -1,66 +1,74 @@
-﻿'use client';
+'use client';
 import React from 'react';
 import GlobalErrorBoundary from './GlobalErrorBoundary';
 
+export interface TemplateNavTab {
+  id: string;
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+}
+
 interface TemplateProps {
-  icon: string;
+  icon?: string;
   title: string;
-  subtitle: string;
-  badgeText?: string;
-  accentColor?: 'pink' | 'emerald' | 'rose' | 'indigo' | 'amber';
-  headerAction?: React.ReactNode;
+  subtitle?: string;
+  tabs?: TemplateNavTab[];
+  headerRight?: React.ReactNode;
   children: React.ReactNode;
 }
 
-const BORDER_MAP: Record<string, string> = {
-  pink: 'border-pink-500/30',
-  emerald: 'border-emerald-500/30',
-  rose: 'border-rose-500/40',
-  indigo: 'border-indigo-500/30',
-  amber: 'border-amber-500/30',
-};
-
-const TITLE_MAP: Record<string, string> = {
-  pink: 'text-pink-300',
-  emerald: 'text-emerald-300',
-  rose: 'text-rose-300',
-  indigo: 'text-indigo-300',
-  amber: 'text-amber-300',
-};
-
 export default function GlifeModuleTemplate({
-  icon,
+  icon = '💖',
   title,
   subtitle,
-  badgeText = 'AES-256 Protected • Global Standard',
-  accentColor = 'indigo',
-  headerAction,
+  tabs,
+  headerRight,
   children,
 }: TemplateProps) {
   return (
     <GlobalErrorBoundary moduleName={title}>
-      <section className={`max-w-2xl mx-auto rounded-3xl bg-slate-900/95 border ${BORDER_MAP[accentColor]} p-5 sm:p-7 shadow-2xl space-y-5`}>
-        {/* แถบหัวข้อมาตรฐานเดียวกันทุกเมนู */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
-          <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center text-xl shrink-0 shadow">
-              {icon}
-            </div>
-            <div>
-              <h2 className={`text-base sm:text-lg font-bold ${TITLE_MAP[accentColor]}`}>{title}</h2>
-              <p className="text-xs text-slate-300 mt-0.5">{subtitle}</p>
+      <section className="max-w-xl mx-auto rounded-3xl bg-slate-900/95 border border-slate-800 shadow-2xl overflow-hidden">
+        {/* แถบหัวข้อสะอาดตา */}
+        <div className="px-4 py-3.5 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="text-xl shrink-0">{icon}</span>
+            <div className="truncate">
+              <h2 className="text-sm sm:text-base font-bold text-white truncate">{title}</h2>
+              {subtitle && <p className="text-[11px] text-slate-400 truncate">{subtitle}</p>}
             </div>
           </div>
-          {headerAction && <div>{headerAction}</div>}
+          {headerRight && <div className="shrink-0">{headerRight}</div>}
         </div>
 
-        {/* พื้นที่เนื้อหาเฉพาะของแต่ละเมนู */}
-        <div>{children}</div>
+        {/* แถบกดเปลี่ยนเมนูบนเทมเพลต */}
+        {tabs && tabs.length > 0 && (
+          <div className="px-3 py-2 bg-slate-950/60 border-b border-slate-800/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={t.onClick}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition ${
+                  t.active
+                    ? 'bg-pink-600 text-white shadow'
+                    : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
 
-        {/* แถบมาตรฐานความปลอดภัยสากลท้ายทุกเมนู */}
-        <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
-          <span>🛡️ {badgeText}</span>
-          <span>🌐 PDPA / GDPR / Global Care Ready</span>
+        {/* พื้นที่เนื้อหาหลัก */}
+        <div className="p-4">{children}</div>
+
+        {/* ท้ายเทมเพลต: แสดงเฉพาะชื่อระบบตรงกลางอย่างเรียบหรู */}
+        <div className="py-2.5 px-4 bg-slate-950/70 border-t border-slate-800/60 text-center">
+          <span className="text-[11px] font-semibold tracking-wider text-slate-400">
+            G-LIFE Global Healthcare
+          </span>
         </div>
       </section>
     </GlobalErrorBoundary>
