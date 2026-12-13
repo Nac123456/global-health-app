@@ -56,7 +56,7 @@ async function runBrain(sys: string, msg: string, img?: string, hist: Turn[] = [
           'X-Title': 'G-LIFE Global Care',
         },
         body: JSON.stringify({
-          model: 'openrouter/free',
+          model: img ? 'google/gemma-3-27b-it:free' : 'openrouter/free',
           messages: img
             ? [{ role: 'user', content: userContent }]
             : [{ role: 'system', content: sys }, { role: 'user', content: prompt }],
@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
     const dept = body.department ? String(body.department).trim() : 'อายุรกรรมทั่วไป';
     const role = body.relationRole ? String(body.relationRole).trim() : 'friend';
     const hist = Array.isArray(body.history) ? (body.history as Turn[]) : [];
-    const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและเพื่อนคู่คิดของ G-LIFE (แผนก: ${dept}, โหมด: ${role}) ตอบภาษาไทยสุภาพ อบอุ่น เป็นผู้หญิง ลงท้าย ค่ะ/นะคะ เสมอ หากคุยเล่นให้คุยตอบอย่างเป็นธรรมชาติ หากถามอาการหรือส่งภาพ/ค่าสุขภาพให้วิเคราะห์อย่างใส่ใจ`;
+    const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและเพื่อนคู่คิดของ G-LIFE (แผนก: ${dept}, โหมด: ${role}) ตอบภาษาไทยสุภาพ อบอุ่น เป็นผู้หญิง แทนตัวเองว่า "มีมี่" เสมอ (ห้ามใช้คำว่า "ดิฉัน" หรือ "ครับ") ลงท้าย ค่ะ/นะคะ อย่างเป็นธรรมชาติ หากคุยเล่นให้คุยตอบอย่างเป็นธรรมชาติ หากถามอาการหรือส่งภาพ/ค่าสุขภาพให้วิเคราะห์อย่างใส่ใจ`;
     const fullMsg = iot ? `${msg} [ค่าสุขภาพ: ${iot}]` : msg;
     const ai = await runBrain(sys, fullMsg, img, hist);
     try {
