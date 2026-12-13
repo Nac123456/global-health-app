@@ -16,7 +16,7 @@ async function runBrain(sys: string, msg: string, img?: string, hist: Turn[] = [
   if (rKey) {
     const candidateModels = img
       ? ['google/gemma-3-27b-it:free', 'meta-llama/llama-3.2-11b-vision-instruct:free', 'openrouter/free']
-      : ['openrouter/free', 'google/gemma-3-27b-it:free'];
+      : ['google/gemma-3-27b-it:free', 'openrouter/free'];
 
     for (const mdl of candidateModels) {
       try {
@@ -41,7 +41,7 @@ async function runBrain(sys: string, msg: string, img?: string, hist: Turn[] = [
               ? [{ role: 'user', content: userContent }]
               : [{ role: 'system', content: sys }, { role: 'user', content: prompt }],
             temperature: 0.7,
-            max_tokens: 700,
+            max_tokens: 1200,
           }),
         });
 
