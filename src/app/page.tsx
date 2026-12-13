@@ -1,78 +1,158 @@
-﻿'use client';
-import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
-import AuthProfileModule, { GlifeSessionUser } from '@/components/modules/AuthProfileModule';
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import GlifeGraphicTemplate, { type GlifeTemplateMeta } from '@/components/core/GlifeGraphicTemplate';
+import AuthProfileModule, { type GlifeSessionUser } from '@/components/modules/AuthProfileModule';
 import MimiCompanionModule from '@/components/modules/MimiCompanionModule';
-import HealthScreeningModule from '@/components/modules/HealthScreeningModule';
-import HealthVitalsModule from '@/components/modules/HealthVitalsModule';
-import EmergencySosModule from '@/components/modules/EmergencySosModule';
-import GlobalGuardBanner from '@/components/core/GlobalGuardBanner';
+import GlobalCloudWalletModule from '@/components/modules/GlobalCloudWalletModule';
 
-type AppMenu = 'mimi' | 'screening' | 'vitals' | 'sos';
+const GLIFE_USER_STORAGE_KEY = 'glife_logged_in_user_v1';
 
-export default function GlifeMainPage() {
+function loadSavedUser(): GlifeSessionUser | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(GLIFE_USER_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as GlifeSessionUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveUserSession(u: GlifeSessionUser | null) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (u) {
+      window.localStorage.setItem(GLIFE_USER_STORAGE_KEY, JSON.stringify(u));
+    } else {
+      window.localStorage.removeItem(GLIFE_USER_STORAGE_KEY);
+    }
+  } catch {}
+}
+
+function getUserDisplayLabel(u: GlifeSessionUser): string {
+  const anyUser = u as unknown as Record<string, unknown>;
+  const candidates = [
+    anyUser.displayName,
+    anyUser.fullName,
+    anyUser.username,
+    anyUser.userName,
+    anyUser.nickname,
+    anyUser.memberId,
+    anyUser.id,
+  ];
+  for (const val of candidates) {
+    if (typeof val === 'string' && val.trim().length > 0) {
+      return val.trim();
+    }
+  }
+  return 'สมาชิก G-LIFE';
+}
+
+export default function HomePage() {
   const [user, setUser] = useState<GlifeSessionUser | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [activeMenu, setActiveMenu] = useState<AppMenu>('mimi');
-  const [ready, setReady] = useState(false);
+  const [editing, setEditing] = useState<boolean>(false);
+  const [activeView, setActiveView] = useState<'mimi' | 'wallet'>('mimi');
+  const [hydrated, setHydrated] = useState<boolean>(false);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('glife_active_user');
-      if (saved) setUser(JSON.parse(saved));
-    } catch {}
-    setReady(true);
+    const saved = loadSavedUser();
+    if (saved) {
+      setUser(saved);
+      setActiveView('mimi');
+    }
+    setHydrated(true);
   }, []);
 
-  const handleLogout = () => {
-    localStorage.removeItem('glife_active_user');
-    setUser(null);
+  const handleAuthSuccess = (loggedInUser: GlifeSessionUser) => {
+    saveUserSession(loggedInUser);
+    setUser(loggedInUser);
     setEditing(false);
+    setActiveView('mimi');
   };
 
-  if (!ready) return null;
+  const handleLogout = () => {
+    saveUserSession(null);
+    setUser(null);
+    setEditing(false);
+    setActiveView('mimi');
+  };
+
+  if (!hydrated) {
+    return null;
+  }
+
+  const templateMeta = {
+    moduleId: user ? `GLIFE-${activeView.toUpperCase()}` : 'GLIFE-AUTH',
+    moduleName: user
+      ? activeView === 'wallet'
+        ? 'Global Cloud Wallet'
+        : 'Mimi Companion'
+      : 'G-LIFE Member & OTP',
+    title: 'G-LIFE',
+    subtitle: user ? `ผู้ใช้งาน: ${getUserDisplayLabel(user)}` : 'Global Healthcare & AI Companion',
+  } as GlifeTemplateMeta;
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 px-4 py-5 flex flex-col justify-between">
-      <header className="max-w-2xl w-full mx-auto flex flex-wrap items-center justify-between gap-2 pb-4">
-        <div className="flex items-center gap-2">
-          <span className="text-xl font-extrabold bg-gradient-to-r from-pink-400 to-indigo-400 bg-clip-text text-transparent">G-LIFE</span>
-          <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-slate-400">Global Care</span>
+    <GlifeGraphicTemplate meta={templateMeta}>
+      {!user || editing ? (
+        <AuthProfileModule
+          initialUser={user}
+          onSuccess={handleAuthSuccess}
+          onCancelEdit={() => {
+            setEditing(false);
+            if (user) setActiveView('mimi');
+          }}
+          onBackToMimi={() => {
+            setEditing(false);
+            if (user) setActiveView('mimi');
+          }}
+        />
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <div className="text-sm font-medium text-slate-700">
+              ผู้ใช้งาน: <span className="font-bold text-emerald-700">{getUserDisplayLabel(user)}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveView('mimi')}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                  activeView === 'mimi'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                มีมี่ (Mimi)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('wallet')}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                  activeView === 'wallet'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                กระเป๋า (Wallet)
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+              >
+                ออกจากระบบ
+              </button>
+            </div>
+          </div>
+
+          {activeView === 'wallet' ? (
+            <GlobalCloudWalletModule user={user} />
+          ) : (
+            <MimiCompanionModule user={user} />
+          )}
         </div>
-
-        {user && !editing && (
-          <nav className="flex flex-wrap items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
-            <button type="button" onClick={() => setActiveMenu('mimi')} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${activeMenu === 'mimi' ? 'bg-pink-600 text-white' : 'text-slate-300'}`}>💖 มีมี่คู่ใจ</button>
-            <button type="button" onClick={() => setActiveMenu('screening')} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${activeMenu === 'screening' ? 'bg-emerald-600 text-white' : 'text-slate-300'}`}>🩺 คัดกรอง</button>
-            <button type="button" onClick={() => setActiveMenu('vitals')} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${activeMenu === 'vitals' ? 'bg-amber-600 text-slate-950' : 'text-slate-300'}`}>💓 ความดัน/ยา</button>
-            <button type="button" onClick={() => setActiveMenu('sos')} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${activeMenu === 'sos' ? 'bg-rose-600 text-white' : 'text-slate-300'}`}>🚨 SOS</button>
-          </nav>
-        )}
-
-        <Link href="/lab" className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300 font-semibold">
-          🛠️ หน้าทดสอบรวม (/lab)
-        </Link>
-      </header>
-
-      <GlobalGuardBanner />
-
-      <div className="w-full my-auto">
-        {!user || editing ? (
-          <AuthProfileModule initialUser={editing ? user : null} onSuccess={(u) => { setUser(u); setEditing(false); setActiveMenu('mimi'); }} onCancelEdit={editing ? () => setEditing(false) : undefined} />
-        ) : activeMenu === 'mimi' ? (
-          <MimiCompanionModule user={user} onEditProfile={() => setEditing(true)} onLogout={handleLogout} />
-        ) : activeMenu === 'screening' ? (
-          <HealthScreeningModule user={user} />
-        ) : activeMenu === 'vitals' ? (
-          <HealthVitalsModule user={user} />
-        ) : (
-          <EmergencySosModule user={user} />
-        )}
-      </div>
-
-      <footer className="max-w-2xl w-full mx-auto pt-4 text-center text-[11px] text-slate-500">
-        G-LIFE Global Healthcare Platform • โครงสร้างโมดูลมาตรฐานสากล & เข้ารหัส AES-256
-      </footer>
-    </main>
+      )}
+    </GlifeGraphicTemplate>
   );
 }

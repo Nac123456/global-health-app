@@ -1,447 +1,465 @@
-﻿'use client';
-import React, { useState, useEffect } from 'react';
-import { DIAL_CODES, type GlifeSessionUser } from './auth/authTypes';
-import AuthRecoverTab from './auth/AuthRecoverTab';
+'use client';
 
-export type { GlifeSessionUser } from './auth/authTypes';
+export interface GlifeSessionUser {
+  id: string;
+  displayName: string;
+  contactRef: string;
+  email?: string;
+  userGender: string;
+  relationRole: string;
+  staffCode?: string;
+}
+import React, { useEffect, useState } from 'react';
+import GlifeGraphicTemplate, {
+  GLIFE_MULTI_CONTINENT_NODES,
+  glifeEncryptForDb,
+} from '../core/GlifeGraphicTemplate';
+import {
+  AuthTabMode,
+  OtpAuditRecord,
+  RegisteredMemberProfile,
+  UserGroupType,
+} from './auth/AuthProfileTypes';
+import AuthOtpPanel from './auth/AuthOtpPanel';
+import AuthRegisterStepForm from './auth/AuthRegisterStepForm';
+import AuthEditMemberPanel from './auth/AuthEditMemberPanel';
+
+interface MemberWithHistory extends RegisteredMemberProfile {
+  previousAccounts?: string[];
+}
 
 interface Props {
   initialUser?: GlifeSessionUser | null;
-  onSuccess: (user: GlifeSessionUser) => void;
+  onSuccess?: (u: GlifeSessionUser) => void;
   onCancelEdit?: () => void;
+  currentUserId?: string;
+  currentStaffId?: string;
+  onBackToMimi?: () => void;
+  onProfileUpdated?: (profile: RegisteredMemberProfile) => void;
 }
 
-export default function AuthProfileModule({ initialUser, onSuccess, onCancelEdit }: Props) {
-  const [tab, setTab] = useState<'login' | 'form' | 'recover'>(initialUser ? 'form' : 'login');
-  const [password, setPassword] = useState('');
-  const [loginId, setLoginId] = useState('');
-  const [loginPass, setLoginPass] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [infoMsg, setInfoMsg] = useState('');
+export default function AuthProfileModule({
+  currentUserId = 'USR-001',
+  currentStaffId = 'STAFF-001',
+  onSuccess,
+  onBackToMimi,
+  onProfileUpdated,
+}: Props) {
+  const [activeTab, setActiveTab] = useState<AuthTabMode>('REGISTER');
+  const [region, setRegion] = useState<string>('GLOBAL');
+  const [displayName, setDisplayName] = useState<string>('');
+  const [accountId, setAccountId] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
+  const [userGroup, setUserGroup] = useState<UserGroupType>('GENERAL_FAMILY');
 
-  const [displayName, setDisplayName] = useState(initialUser?.displayName || '');
-  const [fullNameLocal, setFullNameLocal] = useState('');
-  const [fullNameEn, setFullNameEn] = useState('');
-  const [nationalId, setNationalId] = useState('');
-  const [passportNo, setPassportNo] = useState('');
-  const [birthDate, setBirthDate] = useState('');
-  const [bloodGroup, setBloodGroup] = useState('O');
-  const [nationality, setNationality] = useState('TH');
-  const [countryCode, setCountryCode] = useState('TH');
-  const [address, setAddress] = useState('');
-  const [emergencyContact, setEmergencyContact] = useState('');
-  const [dialCode, setDialCode] = useState('+66');
-  const [phone, setPhone] = useState(initialUser?.contactRef || '');
-  const [email, setEmail] = useState(initialUser?.email || '');
-  const [userGender, setUserGender] = useState(initialUser?.userGender || 'male');
-  const [relationRole, setRelationRole] = useState(initialUser?.relationRole || 'friend');
+  const [members, setMembers] = useState<MemberWithHistory[]>([]);
+  const [selectedMemberId, setSelectedMemberId] = useState<string>('');
+  const [editDisplayName, setEditDisplayName] = useState<string>('');
+  const [newAccountOrPhone, setNewAccountOrPhone] = useState<string>('');
+  const [editUserGroup, setEditUserGroup] = useState<UserGroupType>('GENERAL_FAMILY');
+  const [subProfileName, setSubProfileName] = useState<string>('');
+  const [subProfileRelation, setSubProfileRelation] = useState<string>('ผู้สูงอายุในบ้าน');
 
-  const [otpInput, setOtpInput] = useState('');
-  const [otpVerified, setOtpVerified] = useState(false);
-  const [demoOtpHint, setDemoOtpHint] = useState('');
+  const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
+  const [otpInput, setOtpInput] = useState<string>('');
+  const [otpMessage, setOtpMessage] = useState<string>(
+    'กด "ขอรหัส OTP 6 หลัก" แล้วกรอกรหัสเพื่อยืนยันความปลอดภัยค่ะ'
+  );
+  const [statusBanner, setStatusBanner] = useState<string>(
+    'เป็นสมาชิกแล้วห้ามสมัครซ้ำ • เปลี่ยนเบอร์/แก้ไขข้อมูลได้ง่าย'
+  );
+  const [duplicateAlert, setDuplicateAlert] = useState<string>('');
+  const [otpLogs, setOtpLogs] = useState<OtpAuditRecord[]>([]);
 
   useEffect(() => {
-    if (!initialUser?.contactRef) return;
-    fetch('/api/modules/auth', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: 'lookup', query: initialUser.contactRef }),
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.ok && data.profile) {
-          const p = data.profile;
-          setDisplayName(p.displayName || initialUser.displayName);
-          setFullNameLocal(p.fullNameLocal || '');
-          setFullNameEn(p.fullNameEn || '');
-          setNationalId(p.nationalId || '');
-          setPassportNo(p.passportNo || '');
-          setBirthDate(p.birthDate || '');
-          setBloodGroup(p.bloodGroup || 'O');
-          setNationality(p.nationality || 'TH');
-          setCountryCode(p.countryCode || 'TH');
-          setAddress(p.address || '');
-          setEmergencyContact(p.emergencyContact || '');
-          setPhone(p.phone || '');
-          setEmail(p.email || '');
-        }
-      })
-      .catch(() => {});
-  }, [initialUser]);
-
-  const handlePullFromPhone = async () => {
-    setErrorMsg('');
-    try {
-      const navAny = navigator as unknown as {
-        contacts?: {
-          select: (
-            props: string[],
-            opts?: { multiple?: boolean }
-          ) => Promise<Array<{ name?: string[]; tel?: string[]; email?: string[] }>>;
-        };
-      };
-      if (navAny.contacts && typeof navAny.contacts.select === 'function') {
-        const contacts = await navAny.contacts.select(['name', 'tel', 'email'], { multiple: false });
-        if (contacts?.[0]) {
-          const c = contacts[0];
-          if (c.name?.[0]) {
-            setFullNameLocal(c.name[0]);
-            if (!displayName) setDisplayName(c.name[0].split(' ')[0]);
-          }
-          if (c.tel?.[0]) setPhone(c.tel[0].replace(/\s+/g, ''));
-          if (c.email?.[0]) setEmail(c.email[0]);
-          setInfoMsg('ดึงข้อมูลจากเครื่องเรียบร้อยแล้วค่ะ');
-          return;
-        }
-      }
-      setInfoMsg('แตะที่ช่องกรอกข้อมูลเพื่อใช้ระบบเติมข้อความอัตโนมัติของมือถือได้เลยค่ะ');
-    } catch {
-      setInfoMsg('แตะที่ช่องกรอกข้อมูลเพื่อใช้ระบบเติมข้อความอัตโนมัติของมือถือได้เลยค่ะ');
+    const active = members.find((m) => m.memberId === selectedMemberId) || members[0];
+    if (active) {
+      setSelectedMemberId(active.memberId);
+      setEditDisplayName(active.displayName);
+      setNewAccountOrPhone(active.accountId);
+      setEditUserGroup(active.userGroup);
     }
+  }, [members, selectedMemberId]);
+
+  const handleRequestOtp = (purpose: OtpAuditRecord['purpose']) => {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    setGeneratedOtp(code);
+    setOtpMessage(`รหัส OTP 6 หลักสำหรับยืนยัน: ${code}`);
+    const enc = glifeEncryptForDb(
+      JSON.stringify({ purpose, accountId: accountId || currentUserId, otp: code }),
+      { channel: 'GLIFE-OTP-REQUEST', guardToken: 'DORA-GUARD-000.5' }
+    );
+    setOtpLogs((prev) => [
+      {
+        otpId: `OTP-${Date.now()}`,
+        targetAccount: accountId.trim() || currentUserId,
+        purpose,
+        channel: 'SMS/APP-OTP',
+        verified: false,
+        createdAtIso: new Date().toISOString(),
+        gpsSixContinentsCount: GLIFE_MULTI_CONTINENT_NODES.length,
+        cipherRecord: enc.cipher,
+      },
+      ...prev,
+    ]);
   };
 
-  const handleSendOtp = async (target: string, purpose: string) => {
-    if (!target.trim()) {
-      setErrorMsg('กรุณากรอกเบอร์มือถือหรืออีเมลก่อนขอรับรหัส OTP ค่ะ');
-      return;
-    }
-    setErrorMsg('');
-    try {
-      const res = await fetch('/api/modules/otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'send', targetContact: target.trim(), purpose }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        setInfoMsg(data.message);
-        if (data.demoOtp) setDemoOtpHint(data.demoOtp);
-      } else {
-        setErrorMsg(data.error || 'ส่ง OTP ไม่สำเร็จ');
-      }
-    } catch {
-      setErrorMsg('ไม่สามารถส่ง OTP ได้ในขณะนี้');
-    }
-  };
-
-  const handleVerifyOtp = async (target: string, code: string) => {
-    if (!code.trim()) return false;
-    try {
-      const res = await fetch('/api/modules/otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'verify', targetContact: target.trim(), otpCode: code.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok && data.verified) {
-        setOtpVerified(true);
-        setDemoOtpHint('');
-        setInfoMsg('ยืนยันรหัส OTP สำเร็จแล้วค่ะ');
-        return true;
-      }
-      setErrorMsg(data.error || 'รหัส OTP ไม่ถูกต้อง');
-      return false;
-    } catch {
+  const verifyOtpCode = (): boolean => {
+    if (!generatedOtp) {
+      setOtpMessage('กรุณากด "ขอรหัส OTP 6 หลัก" ก่อนนะคะ');
       return false;
     }
+    if (otpInput.trim() !== generatedOtp) {
+      setOtpMessage('รหัส OTP 6 หลักไม่ถูกต้อง กรุณาตรวจสอบอีกครั้งค่ะ');
+      return false;
+    }
+    return true;
   };
 
-  const handleLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!loginId.trim()) return;
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const normalizedId = loginId.includes('@')
-        ? loginId.trim()
-        : loginId.startsWith('+')
-        ? loginId.trim()
-        : `${dialCode}${loginId.trim().replace(/^0+/, '')}`;
-      const res = await fetch('/api/modules/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'login', loginId: normalizedId, password: loginPass, viaOtp: otpVerified }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok && data.user) {
-        localStorage.setItem('glife_active_user', JSON.stringify(data.user));
-        onSuccess(data.user);
-      } else {
-        setErrorMsg(data.error || 'เข้าสู่ระบบไม่สำเร็จ');
-      }
-    } catch {
-      setErrorMsg('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้');
-    } finally {
-      setLoading(false);
-    }
+  const findExistingDuplicateMember = (cleanName: string, cleanAcc: string): MemberWithHistory | undefined => {
+    const normName = cleanName.trim().toLowerCase();
+    const normAcc = cleanAcc.trim().toLowerCase();
+    return members.find((m) => {
+      const matchName = Boolean(normName) && m.displayName.trim().toLowerCase() === normName;
+      const matchCurrentAcc = Boolean(normAcc) && m.accountId.trim().toLowerCase() === normAcc;
+      const matchPrevAcc =
+        Boolean(normAcc) &&
+        Array.isArray(m.previousAccounts) &&
+        m.previousAccounts.some((prev) => prev.trim().toLowerCase() === normAcc);
+      return matchName || matchCurrentAcc || matchPrevAcc;
+    });
   };
 
-  const handleSubmitProfile = async (e: React.FormEvent) => {
+  const handleRegisterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const formattedPhone = phone.trim() ? `${dialCode}${phone.trim().replace(/^0+/, '')}` : '';
-    const targetContact = formattedPhone || email.trim();
-    if (!displayName.trim() || !targetContact) {
-      setErrorMsg('กรุณากรอกชื่อและเบอร์มือถือหรืออีเมลค่ะ');
-      return;
-    }
-    if (!otpVerified && otpInput.trim()) {
-      const ok = await handleVerifyOtp(targetContact, otpInput);
-      if (!ok) return;
-    } else if (!otpVerified) {
-      setErrorMsg('กรุณากดขอรับรหัส OTP และยืนยันตัวตนก่อนบันทึกข้อมูลค่ะ');
+    setDuplicateAlert('');
+    const cleanName = displayName.trim();
+    const cleanAcc = accountId.trim();
+
+    if (!cleanName || !cleanAcc) {
+      setStatusBanner('กรุณากรอกชื่อที่อยากให้เรียกและเบอร์โทร/บัญชีสมาชิกก่อนนะคะ');
       return;
     }
 
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const nav = typeof navigator !== 'undefined' ? navigator : null;
-      const scr = typeof window !== 'undefined' ? window.screen : null;
-      const rawSig = `${nav?.platform || ''}|${nav?.language || ''}|${scr?.width || 0}x${scr?.height || 0}`;
-      const fingerprint =
-        typeof btoa !== 'undefined' ? btoa(unescape(encodeURIComponent(rawSig))).slice(0, 48) : rawSig;
-
-      const res = await fetch('/api/modules/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: initialUser ? 'edit' : 'register',
-          userId: initialUser?.id || '',
-          password,
-          displayName,
-          fullNameLocal,
-          fullNameEn,
-          nationalId,
-          passportNo,
-          birthDate,
-          bloodGroup,
-          nationality,
-          countryCode,
-          address,
-          emergencyContact,
-          phone: formattedPhone,
-          email,
-          userGender,
-          relationRole,
-          staffCode: 'STAFF-001',
-          biometric: { fingerprint, platform: nav?.platform || 'Mobile/Web' },
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok && data.user) {
-        localStorage.setItem('glife_active_user', JSON.stringify(data.user));
-        onSuccess(data.user);
-      } else {
-        setErrorMsg(data.error || 'บันทึกข้อมูลไม่สำเร็จ');
-      }
-    } catch {
-      setErrorMsg('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้');
-    } finally {
-      setLoading(false);
+    // ตรวจสอบว่าเคยเป็นสมาชิกอยู่แล้วหรือไม่ -> ห้ามสมัครซ้ำ
+    const existing = findExistingDuplicateMember(cleanName, cleanAcc);
+    if (existing) {
+      const msg = `บัญชี/ชื่อ "${existing.displayName}" (${existing.accountId}) เคยเป็นสมาชิกในระบบแล้ว — ห้ามสมัครซ้ำค่ะ หากเปลี่ยนเบอร์หรือต้องการแก้ข้อมูล ให้ไปที่แท็บ "แก้ไข / เปลี่ยนเบอร์" ได้เลยค่ะ`;
+      setDuplicateAlert(msg);
+      setStatusBanner('ตรวจพบสมาชิกเดิม — บล็อกการสมัครซ้ำอัตโนมัติ');
+      return;
     }
+
+    if (!verifyOtpCode()) return;
+
+    const nowIso = new Date().toISOString();
+    const encProfile = glifeEncryptForDb(
+      JSON.stringify({
+        displayName: cleanName,
+        accountId: cleanAcc,
+        region,
+        userGroup,
+        hasPassword: Boolean(password.trim()),
+        createdAt: nowIso,
+      }),
+      { channel: 'GLIFE-USER-PROFILES', guardToken: 'DORA-GUARD-000.5' }
+    );
+
+    const created: MemberWithHistory = {
+      memberId: `MBR-${Date.now().toString().slice(-6)}`,
+      displayName: cleanName,
+      accountId: cleanAcc,
+      previousAccounts: [],
+      region,
+      userGroup,
+      otpVerified: true,
+      updatedAtIso: nowIso,
+      subProfiles: [],
+      cipherProfile: encProfile.cipher,
+    };
+
+    setMembers((prev) => [created, ...prev]);
+    setSelectedMemberId(created.memberId);
+    setStatusBanner(`สมัครสมาชิกให้ "${created.displayName}" สำเร็จแล้วค่ะ`);
+    setOtpMessage('ยืนยัน OTP 6 หลักเรียบร้อยแล้วค่ะ');
+    setGeneratedOtp(null);
+    setOtpInput('');
+    setPassword('');
+    onProfileUpdated?.(created);
+        onProfileUpdated?.(created);
+    const sessionUser = {
+      id: created.memberId,
+      displayName: created.displayName,
+      contactRef: (created as any).contactRef ?? '',
+      email: (created as any).email ?? '',
+      userGender: (created as any).userGender ?? '',
+      relationRole: (created as any).relationRole ?? '',
+      staffCode: (created as any).staffCode ?? '',
+    } as GlifeSessionUser;
+    onSuccess?.(sessionUser);
+};
+
+  const handleEditMemberSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyOtpCode()) return;
+
+    const target = members.find((m) => m.memberId === selectedMemberId) || members[0];
+    if (!target) {
+      setStatusBanner('ไม่พบบัญชีสมาชิกที่เลือก กรุณาสมัครสมาชิกใหม่ก่อนค่ะ');
+      return;
+    }
+
+    const nextName = editDisplayName.trim() || target.displayName;
+    const nextAcc = newAccountOrPhone.trim() || target.accountId;
+    const phoneChanged = nextAcc !== target.accountId;
+    const prevList = Array.from(
+      new Set([
+        ...(target.previousAccounts || []),
+        ...(phoneChanged ? [target.accountId] : []),
+      ])
+    );
+
+    const nextSubList = subProfileName.trim()
+      ? [
+          {
+            subId: `SUB-${Date.now().toString().slice(-5)}`,
+            fullName: subProfileName.trim(),
+            relation: subProfileRelation,
+            groupType: editUserGroup,
+          },
+          ...target.subProfiles,
+        ]
+      : target.subProfiles;
+
+    const nowIso = new Date().toISOString();
+    const updated: MemberWithHistory = {
+      ...target,
+      displayName: nextName,
+      accountId: nextAcc,
+      previousAccounts: prevList,
+      userGroup: editUserGroup,
+      updatedAtIso: nowIso,
+      subProfiles: nextSubList,
+    };
+
+    setMembers((prev) => prev.map((m) => (m.memberId === target.memberId ? updated : m)));
+    setSubProfileName('');
+    setGeneratedOtp(null);
+    setOtpInput('');
+    setDuplicateAlert('');
+    setStatusBanner(
+      phoneChanged
+        ? `อัปเดตข้อมูลและเปลี่ยนเบอร์เป็น "${nextAcc}" (เก็บเบอร์เดิม ${target.accountId} ไว้แล้ว) เรียบร้อยค่ะ`
+        : `บันทึกการแก้ไขข้อมูลของ "${nextName}" เรียบร้อยแล้วค่ะ`
+    );
+    onProfileUpdated?.(updated);
+  };
+
+  const handleRecoverSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accountId.trim()) {
+      setStatusBanner('กรุณากรอกเบอร์โทรหรือรหัสบัญชีที่ต้องการกู้คืนค่ะ');
+      return;
+    }
+    if (!verifyOtpCode()) return;
+    setGeneratedOtp(null);
+    setOtpInput('');
+    setStatusBanner(`ยืนยันตัวตนบัญชี "${accountId.trim()}" สำเร็จแล้วค่ะ`);
   };
 
   return (
-    <div className="max-w-2xl mx-auto rounded-3xl bg-slate-900/95 border border-pink-500/30 p-6 sm:p-8 shadow-2xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-white">
-            {initialUser ? 'แก้ไขข้อมูลสุขภาพและโปรไฟล์สากล' : 'ลงทะเบียนสุขภาพสากล G-LIFE'}
-          </h1>
-          <p className="text-xs text-slate-300 mt-1">
-            มาตรฐานข้อมูลสำหรับโรงพยาบาลและหน่วยกู้ชีพทั่วโลก • เข้ารหัสความปลอดภัย AES-256
-          </p>
+    <GlifeGraphicTemplate
+      compactHeader
+      meta={{
+        moduleId: 'MOD-AUTH-PROFILE-100',
+        moduleName: 'G-LIFE • สมัครสมาชิก & แก้ไขข้อมูล',
+        userId: currentUserId,
+        staffId: currentStaffId,
+        areaScope: `GLOBAL -> ${region} -> 6-CONTINENTS`,
+        approvalStatus: statusBanner,
+        cartoonGuardToken: 'DORA-GUARD-000.5',
+      }}
+      topRightSlot={
+        onBackToMimi ? (
+          <button
+            type="button"
+            onClick={onBackToMimi}
+            className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#06C755] hover:bg-[#05b34c] text-white transition"
+          >
+            กลับหน้ามีมี่
+          </button>
+        ) : undefined
+      }
+      footerSlot={`สมาชิกในระบบ: ${members.length} • บันทึก OTP: ${otpLogs.length}`}
+    >
+      <div className="bg-white text-[#111111] p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <div>
+            <div className="font-extrabold text-base text-slate-900">
+              บัญชีสมาชิก • กันสมัครซ้ำ • เปลี่ยนเบอร์ง่าย
+            </div>
+            <div className="text-xs text-slate-500">{statusBanner}</div>
+          </div>
+          <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+            ยืนยัน OTP 6 หลัก
+          </span>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <button type="button" onClick={() => { setTab('login'); setErrorMsg(''); }} className={`px-3 py-1.5 rounded-xl text-xs font-bold ${tab === 'login' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'}`}>
-            เข้าสู่ระบบ
-          </button>
-          <button type="button" onClick={() => { setTab('form'); setErrorMsg(''); }} className={`px-3 py-1.5 rounded-xl text-xs font-bold ${tab === 'form' ? 'bg-pink-600 text-white' : 'bg-slate-800 text-slate-300'}`}>
-            {initialUser ? 'แก้ไขโปรไฟล์' : 'สมัครสมาชิกใหม่'}
-          </button>
-          <button type="button" onClick={() => { setTab('recover'); setErrorMsg(''); }} className={`px-3 py-1.5 rounded-xl text-xs font-bold ${tab === 'recover' ? 'bg-amber-600 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>
-            กู้คืน / เปลี่ยนเบอร์
-          </button>
-        </div>
-      </div>
 
-      {infoMsg && <div className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-xs text-emerald-300">{infoMsg}</div>}
-      {errorMsg && <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-xs text-rose-300">{errorMsg}</div>}
-
-      {tab === 'login' ? (
-        <form onSubmit={handleLoginSubmit} className="space-y-4">
-          <div>
-            <label className="block text-[11px] text-slate-300 mb-1">เบอร์โทรศัพท์มือถือ หรือ อีเมล</label>
-            <div className="flex gap-1.5">
-              <select value={dialCode} onChange={(e) => setDialCode(e.target.value)} className="px-2.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white">
-                {DIAL_CODES.map((d) => <option key={d.code} value={d.code}>{d.label}</option>)}
-              </select>
-              <input type="text" required value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="เบอร์มือถือ หรือ อีเมล" className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-            </div>
-          </div>
-          <div>
-            <label className="block text-[11px] text-slate-300 mb-1">รหัสผ่าน</label>
-            <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="รหัสผ่านของคุณ" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-          </div>
-          <button type="submit" disabled={loading} className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold shadow-lg">
-            {loading ? 'กำลังตรวจสอบบัญชี...' : 'เข้าสู่ระบบและคุยกับมีมี่'}
-          </button>
-        </form>
-      ) : tab === 'form' ? (
-        <form onSubmit={handleSubmitProfile} className="space-y-4">
-          <button type="button" onClick={handlePullFromPhone} className="w-full py-2.5 rounded-xl bg-sky-950/70 hover:bg-sky-900 border border-sky-500/40 text-xs font-bold text-sky-200">
-            ดึงชื่อ-เบอร์-อีเมลจากมือถืออัตโนมัติ
-          </button>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">ชื่อเล่น *</label>
-              <input type="text" required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="เช่น ก้อง" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">ชื่อ-นามสกุล (ท้องถิ่น)</label>
-              <input type="text" autoComplete="name" value={fullNameLocal} onChange={(e) => setFullNameLocal(e.target.value)} placeholder="ชื่อ-นามสกุล" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">Full Name (Passport)</label>
-              <input type="text" value={fullNameEn} onChange={(e) => setFullNameEn(e.target.value)} placeholder="FIRSTNAME LASTNAME" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">เลขประจำตัวประชาชน</label>
-              <input type="text" value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="13 หลัก" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">เลขหนังสือเดินทาง (Passport No.)</label>
-              <input type="text" value={passportNo} onChange={(e) => setPassportNo(e.target.value)} placeholder="เช่น AA1234567" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">วันเดือนปีเกิด</label>
-              <input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">กรุ๊ปเลือด</label>
-              <select value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white">
-                <option value="O">กรุ๊ป O</option>
-                <option value="A">กรุ๊ป A</option>
-                <option value="B">กรุ๊ป B</option>
-                <option value="AB">กรุ๊ป AB</option>
-                <option value="UNKNOWN">ไม่ทราบ</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">สัญชาติ</label>
-              <input type="text" value={nationality} onChange={(e) => setNationality(e.target.value)} placeholder="TH" className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">ประเทศ</label>
-              <input type="text" value={countryCode} onChange={(e) => setCountryCode(e.target.value)} placeholder="TH" className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">ที่อยู่ปัจจุบัน</label>
-              <input type="text" autoComplete="street-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="ที่อยู่สำหรับกู้ชีพ/รพ." className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">ผู้ติดต่อฉุกเฉิน</label>
-              <input type="text" value={emergencyContact} onChange={(e) => setEmergencyContact(e.target.value)} placeholder="ชื่อญาติ + เบอร์โทร" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">เบอร์โทรศัพท์มือถือ *</label>
-              <div className="flex gap-1.5">
-                <select value={dialCode} onChange={(e) => setDialCode(e.target.value)} aria-label="รหัสประเทศ" className="px-2.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white">
-                  {DIAL_CODES.map((d) => <option key={d.code} value={d.code}>{d.label}</option>)}
-                </select>
-                <input type="tel" autoComplete="tel" value={phone} onChange={(e) => { setPhone(e.target.value); setOtpVerified(false); }} placeholder="เช่น 812345678" className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-              </div>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">อีเมล *</label>
-              <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">เพศของคุณ</label>
-              <select value={userGender} onChange={(e) => setUserGender(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white">
-                <option value="male">ผู้ชาย</option>
-                <option value="female">ผู้หญิง</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-300 mb-1">ให้ AI เป็นใครสำหรับคุณ</label>
-              <select value={relationRole} onChange={(e) => setRelationRole(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-pink-500/40 text-xs text-pink-200 font-semibold">
-                <option value="friend">เพื่อนซี้คู่ใจ</option>
-                <option value="sibling">พี่น้องที่ห่วงใย</option>
-                <option value="lover">คนรักที่แสนดี</option>
-                <option value="parent">พ่อแม่ / ครอบครัว</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] text-slate-300 mb-1">รหัสผ่านเข้าสู่ระบบ</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="อย่างน้อย 6 ตัวอักษร" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-slate-950 border border-amber-500/30 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-amber-300">ยืนยันตัวตนด้วยรหัส OTP</span>
-              <button
-                type="button"
-                onClick={() => handleSendOtp(phone.trim() ? `${dialCode}${phone.trim().replace(/^0+/, '')}` : email, initialUser ? 'EDIT_PROFILE' : 'REGISTER')}
-                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-slate-950 text-xs font-bold"
-              >
-                ขอรหัส OTP
-              </button>
-            </div>
-            {demoOtpHint && <div className="text-xs text-emerald-300 bg-emerald-950/60 px-3 py-1.5 rounded-lg">OTP: <strong>{demoOtpHint}</strong></div>}
-            <div className="flex gap-2">
-              <input type="text" maxLength={6} value={otpInput} onChange={(e) => setOtpInput(e.target.value)} placeholder="รหัส OTP 6 หลัก" className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white tracking-widest" />
-              <button
-                type="button"
-                onClick={() => handleVerifyOtp(phone.trim() ? `${dialCode}${phone.trim().replace(/^0+/, '')}` : email, otpInput)}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
-              >
-                {otpVerified ? 'ยืนยันแล้ว' : 'ยืนยัน OTP'}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex gap-2 pt-1">
-            {onCancelEdit && (
-              <button type="button" onClick={onCancelEdit} className="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">
-                ยกเลิก
-              </button>
-            )}
-            <button type="submit" disabled={loading} className="flex-1 py-3.5 rounded-xl bg-gradient-to-r from-pink-600 to-indigo-600 hover:from-pink-500 hover:to-indigo-500 text-white text-sm font-bold shadow-lg disabled:opacity-50">
-              {loading ? 'กำลังบันทึก...' : initialUser ? 'บันทึกการแก้ไขโปรไฟล์' : 'ยืนยันลงทะเบียนและเข้าคุยกับมีมี่'}
+        {duplicateAlert && (
+          <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900">
+            <span className="font-bold">{duplicateAlert}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setDuplicateAlert('');
+                setActiveTab('EDIT_PROFILE');
+              }}
+              className="px-3 py-1.5 rounded-full bg-rose-700 text-white font-bold shrink-0"
+            >
+              ไปหน้าแก้ไข / เปลี่ยนเบอร์
             </button>
           </div>
-        </form>
-      ) : (
-        <AuthRecoverTab
-          dialCode={dialCode}
-          onDialCodeChange={setDialCode}
-          onSendOtp={handleSendOtp}
-          onVerifyOtp={handleVerifyOtp}
-          demoOtpHint={demoOtpHint}
-          onError={setErrorMsg}
-          onSuccess={onSuccess}
-        />
-      )}
-    </div>
+        )}
+
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('REGISTER')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition ${
+              activeTab === 'REGISTER'
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-slate-50 text-slate-700 border-slate-200'
+            }`}
+          >
+            สมัครสมาชิกใหม่
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('EDIT_PROFILE')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition ${
+              activeTab === 'EDIT_PROFILE'
+                ? 'bg-[#06C755] text-white border-[#06C755]'
+                : 'bg-slate-50 text-slate-700 border-slate-200'
+            }`}
+          >
+            แก้ไข / เปลี่ยนเบอร์
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('RECOVER_TRANSFER')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition ${
+              activeTab === 'RECOVER_TRANSFER'
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-slate-50 text-slate-700 border-slate-200'
+            }`}
+          >
+            กู้คืน / ย้ายเครื่อง
+          </button>
+        </div>
+
+        {activeTab === 'REGISTER' && (
+          <AuthRegisterStepForm
+            region={region}
+            onChangeRegion={setRegion}
+            displayName={displayName}
+            onChangeDisplayName={setDisplayName}
+            accountId={accountId}
+            onChangeAccountId={setAccountId}
+            password={password}
+            onChangePassword={setPassword}
+            userGroup={userGroup}
+            onChangeUserGroup={setUserGroup}
+            otpInput={otpInput}
+            onChangeOtpInput={setOtpInput}
+            generatedOtp={generatedOtp}
+            otpMessage={otpMessage}
+            onRequestOtp={() => handleRequestOtp('REGISTER')}
+            onVerifyAndSubmit={handleRegisterSubmit}
+          />
+        )}
+
+        {activeTab === 'EDIT_PROFILE' && (
+          <AuthEditMemberPanel
+            members={members}
+            selectedMemberId={selectedMemberId}
+            onSelectMemberId={setSelectedMemberId}
+            editDisplayName={editDisplayName}
+            onChangeEditDisplayName={setEditDisplayName}
+            newAccountOrPhone={newAccountOrPhone}
+            onChangeNewAccountOrPhone={setNewAccountOrPhone}
+            editUserGroup={editUserGroup}
+            onChangeEditUserGroup={setEditUserGroup}
+            subProfileName={subProfileName}
+            onChangeSubProfileName={setSubProfileName}
+            subProfileRelation={subProfileRelation}
+            onChangeSubProfileRelation={setSubProfileRelation}
+            otpInput={otpInput}
+            onChangeOtpInput={setOtpInput}
+            generatedOtp={generatedOtp}
+            otpMessage={otpMessage}
+            onRequestOtp={() => handleRequestOtp('EDIT_PROFILE')}
+            onSubmitEdit={handleEditMemberSubmit}
+          />
+        )}
+
+        {activeTab === 'RECOVER_TRANSFER' && (
+          <form
+            onSubmit={handleRecoverSubmit}
+            className="space-y-3.5 p-4 rounded-2xl bg-slate-50 border border-slate-200"
+          >
+            <div className="text-sm font-extrabold text-slate-900">
+              กู้คืนบัญชีหรือย้ายเครื่องใช้งาน
+            </div>
+            <input
+              type="text"
+              value={accountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              placeholder="กรอกเบอร์โทรหรือรหัสบัญชีเดิม..."
+              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 outline-none focus:border-[#06C755]"
+            />
+            <AuthOtpPanel
+              otpInput={otpInput}
+              onChangeOtpInput={setOtpInput}
+              generatedOtp={generatedOtp}
+              otpMessage={otpMessage}
+              submitLabel="ยืนยัน OTP & กู้คืนบัญชี"
+              onRequestOtp={() => handleRequestOtp('RECOVER_TRANSFER')}
+            />
+          </form>
+        )}
+
+        {members.length > 0 && (
+          <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+            <div className="text-xs font-extrabold text-emerald-950">
+              รายชื่อสมาชิกในระบบ ({members.length} รายการ)
+            </div>
+            {members.map((m) => (
+              <div
+                key={m.memberId}
+                className="p-2.5 rounded-xl bg-white border border-emerald-100 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div>
+                  <span className="font-extrabold text-slate-900">{m.displayName}</span>{' '}
+                  <span className="text-slate-600">• เบอร์/บัญชี: {m.accountId}</span>
+                  {m.previousAccounts && m.previousAccounts.length > 0 && (
+                    <div className="text-[11px] text-amber-800 mt-0.5">
+                      ประวัติเบอร์เดิม: {m.previousAccounts.join(', ')}
+                    </div>
+                  )}
+                  {m.subProfiles.length > 0 && (
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      คนในบ้าน/ผู้ดูแล: {m.subProfiles.map((s) => `${s.fullName} [${s.relation}]`).join(', ')}
+                    </div>
+                  )}
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold">
+                  ยืนยัน OTP แล้ว
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </GlifeGraphicTemplate>
   );
 }

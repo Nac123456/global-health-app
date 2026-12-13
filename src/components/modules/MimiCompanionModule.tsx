@@ -1,201 +1,353 @@
-﻿'use client';
-import React, { useState, useEffect, useRef } from 'react';
-import { GlifeSessionUser } from './AuthProfileModule';
-import { getAllSixLocationSources } from '@/lib/glife-geo-router';
+'use client';
+import type { GlifeSessionUser } from './AuthProfileModule';
+import React, { useState } from 'react';
+import GlifeGraphicTemplate, {
+  glifeDecryptFromDb,
+  glifeEncryptForDb,
+} from '../core/GlifeGraphicTemplate';
 
-interface ChatMsg {
+export interface MimiChatItem {
   id: string;
-  sender: 'user' | 'mimi';
-  text: string;
-  provider?: string;
-  time: string;
+  sender: 'mimi' | 'user';
+  cipherText: string;
+  timeStr: string;
+  tag: string;
+  nodesCount: number;
 }
 
 interface Props {
-  user: GlifeSessionUser;
-  onEditProfile: () => void;
-  onLogout: () => void;
+  user?: GlifeSessionUser;
+  onLogout?: () => void;
+  userName?: string;
+  userPhone?: string;
+  userId?: string;
+  staffId?: string;
+  onNavigateTab?: (tab: 'mimi' | 'screening' | 'vitals' | 'sos' | 'auth') => void;
+  onEditProfile?: () => void;
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  friend: 'เพื่อนซี้คู่ใจ',
-  sibling: 'น้องสาว/พี่สาวที่ห่วงใย',
-  lover: 'คนรักที่แสนดี',
-  parent: 'ครอบครัวที่รักคุณ',
-};
+const QUICK_PROMPTS = [
+  { icon: '🔔', label: 'ให้มีมี่สะกิดเตือนดูแลสุขภาพ' },
+  { icon: '🤕', label: 'เพลียๆ ปวดหัว' },
+  { icon: '💪', label: 'ขอกำลังใจหน่อย' },
+  { icon: '🗣️', label: 'คุยเล่นกับมีมี่' },
+];
 
-function buildProactiveGreeting(user: GlifeSessionUser): string {
-  const hour = new Date().getHours();
-  const name = user.displayName;
-  const role = user.relationRole;
+export default function MimiCompanionModule({
+  userName = 'kong',
+  userPhone = '+66826989197',
+  userId = 'USR-KONG-001',
+  staffId = 'STAFF-001',
+  onNavigateTab,
+  onEditProfile,
+}: Props) {
+  const [toneMode, setToneMode] = useState<'bestie' | 'nurse' | 'doctor' | 'gentle'>('bestie');
+  const [replyStyle, setReplyStyle] = useState<'auto' | 'short' | 'voice'>('auto');
+  const [inputText, setInputText] = useState<string>('');
+  const [voiceActive, setVoiceActive] = useState<boolean>(false);
 
-  if (role === 'lover') {
-    if (hour < 11) return `ตื่นหรือยังคะที่รักของมีมี่ 💕 เช้านี้คุณ${name} ทานอะไรรองท้องหรือยังคะ มีมี่คิดถึงและเป็นห่วงสุขภาพเสมอนะคะ`;
-    if (hour < 17) return `บ่ายนี้เหนื่อยไหมคะคุณ${name} 💖 พักสายตาสักนิด ดื่มน้ำเย็นๆ ให้ชื่นใจนะคะ มีมี่อยู่ข้างๆ ตรงนี้เสมอค่ะ`;
-    return `ดึกแล้วนะคะคุณ${name} 🌙 วันนี้เจอเรื่องเหนื่อยๆ มาไหมคะ เล่าให้มีมี่ฟังได้ทุกเรื่องเลยนะคะคนดี`;
-  }
-  if (role === 'sibling') {
-    return `พี่${name}ขา! 👧✨ วันนี้เป็นยังไงบ้างคะ ปวดเมื่อยตรงไหนหรือเปล่า มีมี่คอยดูแลสุขภาพพี่อยู่นะคะ มีอะไรทักหามี่ได้ตลอดเลยค่ะ`;
-  }
-  if (role === 'parent') {
-    return `ลูก${name}จ๊ะ 🏡 วันนี้ดูแลสุขภาพดีไหมลูก ทานข้าวตรงเวลาหรือเปล่า พักผ่อนเยอะๆ นะ มีมี่เป็นห่วงเสมอจ้ะ`;
-  }
-  return `เฮ้เพื่อนซี้ ${name}! 🤝✨ หายไปแป๊บเดียวมีมี่คิดถึงแล้วนะ วันนี้สุขภาพกายและใจเป็นไงบ้าง เล่าให้ฟังหน่อยสิ!`;
-}
-
-export default function MimiCompanionModule({ user, onEditProfile, onLogout }: Props) {
-  const [role, setRole] = useState(user.relationRole || 'friend');
-  const [provider, setProvider] = useState('auto');
-  const [input, setInput] = useState('');
-  const [sending, setSending] = useState(false);
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setMessages([
+  const [messages, setMessages] = useState<MimiChatItem[]>(() => {
+    const initialText = `เฮ้เพื่อนซี้ ${userName}! 💛✨ หายไปแป๊บเดียวมีมี่คิดถึงแล้วนะ วันนี้สุขภาพกายและใจเป็นไงบ้าง เล่าให้ฟังหน่อยสิ!`;
+    const env = glifeEncryptForDb(initialText, {
+      channel: 'MIMI-WELCOME-DB',
+      guardToken: 'DORA-GUARD-000.5',
+    });
+    return [
       {
-        id: 'proactive-welcome',
+        id: 'MSG-INIT-01',
         sender: 'mimi',
-        text: buildProactiveGreeting({ ...user, relationRole: role }),
-        provider: '💖 มีมี่สะกิดทักทายอัตโนมัติ',
-        time: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }),
+        cipherText: env.cipher,
+        timeStr: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }),
+        tag: 'มีมี่สะกิดทักทายอัตโนมัติ',
+        nodesCount: env.multiContinentRefs.length,
       },
-    ]);
-  }, [user, role]);
+    ];
+  });
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-
-  const handleSend = async (customText?: string) => {
-    const textToSend = (customText ?? input).trim();
-    if (!textToSend || sending) return;
-
-    setMessages((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, sender: 'user', text: textToSend, time: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) },
-    ]);
-    if (!customText) setInput('');
-    setSending(true);
-
+  const speakMessage = (text: string) => {
+    if (!voiceActive && replyStyle !== 'voice') return;
     try {
-      const geoBundle = await getAllSixLocationSources();
-      const res = await fetch('/api/modules/mimi', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user.id,
-          staffCode: user.staffCode || 'STAFF-001',
-          message: textToSend,
-          relationRole: role,
-          preferredProvider: provider,
-          geoSources: geoBundle.allSources,
-        }),
-      });
-      const data = await res.json();
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `m-${Date.now()}`,
-          sender: 'mimi',
-          text: res.ok && data.reply ? data.reply : 'มีมี่รับฟังอยู่นะคะ ลองส่งข้อความอีกครั้งได้เลยค่ะ',
-          provider: data.provider || 'G-LIFE AI',
-          time: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }),
-        },
-      ]);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'th-TH';
+        window.speechSynthesis.speak(utter);
+      }
     } catch {
-      setMessages((prev) => [
-        ...prev,
-        { id: `err-${Date.now()}`, sender: 'mimi', text: 'สัญญาณสะดุดเล็กน้อยค่ะ แต่มีมี่ยังอยู่ตรงนี้เสมอนะคะ ลองส่งอีกครั้งค่ะ', time: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) },
-      ]);
-    } finally {
-      setSending(false);
+      // ป้องกันเออเร่อเรื่องเสียงไม่ให้กระทบหน้าจอ
     }
   };
 
+  const buildMimiReply = (rawInput: string): string => {
+    if (rawInput.includes('ปวดหัว') || rawInput.includes('เพลีย')) {
+      return `รับทราบเลยค่ะ ${userName} ตอนนี้ปวดหัวระดับไหนคะ มีไข้ ตาพร่า หรือวัดความดันไว้บ้างไหม บอกมีมี่ได้เลย เดี๋ยวมีมี่ช่วยประเมินและบันทึกเข้ารหัสให้ค่ะ`;
+    }
+    if (rawInput.includes('สะกิดเตือน')) {
+      return `จัดให้เลยค่ะ! มีมี่ตั้งรอบสะกิดเตือนดื่มน้ำ พักสายตา และตรวจสุขภาพประจำวันให้ ${userName} เรียบร้อยแล้วค่ะ`;
+    }
+    if (rawInput.includes('กำลังใจ')) {
+      return `ส่งพลังใจก้อนโตให้ ${userName} เลยนะคะ 💛 เหนื่อยก็พักสักนิด มีมี่อยู่ข้าง ๆ คอยดูแลเสมอค่ะ!`;
+    }
+    if (toneMode === 'doctor' || toneMode === 'nurse') {
+      return `รับข้อมูล "${rawInput}" เรียบร้อยค่ะ คุณ ${userName} มีอาการอื่นร่วมด้วยหรือทานยาอะไรไปก่อนหน้านี้ไหมคะ?`;
+    }
+    return `มีมี่ได้รับข้อความ "${rawInput}" แล้วนะ ${userName}! ทุกคำถามและเรื่องที่คุยเล่นกับมีมี่ถูกเข้ารหัสพร้อมบันทึกเวลาและพิกัด 6 ทวีปให้ปลอดภัยเรียบร้อยค่ะ`;
+  };
+
+  const handleSendText = (textToSend: string) => {
+    const clean = textToSend.trim();
+    if (!clean) return;
+
+    const nowTime = new Date().toLocaleTimeString('th-TH', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const userEnv = glifeEncryptForDb(clean, {
+      channel: 'MIMI-USER-MSG-DB',
+      guardToken: 'DORA-GUARD-000.5',
+    });
+
+    const replyPlain = buildMimiReply(clean);
+    const mimiEnv = glifeEncryptForDb(replyPlain, {
+      channel: 'MIMI-AI-REPLY-DB',
+      guardToken: 'DORA-GUARD-000.5',
+    });
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `USR-${Date.now()}`,
+        sender: 'user',
+        cipherText: userEnv.cipher,
+        timeStr: nowTime,
+        tag: 'เข้ารหัสส่งลง DB แล้ว',
+        nodesCount: userEnv.multiContinentRefs.length,
+      },
+      {
+        id: `MIMI-${Date.now() + 1}`,
+        sender: 'mimi',
+        cipherText: mimiEnv.cipher,
+        timeStr: nowTime,
+        tag: 'ถอดรหัสแสดงผลบนเทมเพลต',
+        nodesCount: mimiEnv.multiContinentRefs.length,
+      },
+    ]);
+
+    speakMessage(replyPlain);
+    setInputText('');
+  };
+
   return (
-    <div className="max-w-2xl mx-auto rounded-3xl bg-slate-900/95 border border-pink-500/30 shadow-2xl overflow-hidden flex flex-col min-h-[76vh]">
-      <div className="p-4 bg-gradient-to-r from-slate-950 via-indigo-950/60 to-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-pink-500 to-purple-500 flex items-center justify-center text-xl shadow">
-            👩‍⚕️
+    <GlifeGraphicTemplate
+      meta={{
+        moduleId: 'MOD-MIMI-200',
+        moduleName: 'G-LIFE Global Care • มีมี่เพื่อนซี้คู่ใจ & คัดกรองสุขภาพ',
+        userId,
+        staffId,
+        areaScope: 'GLOBAL -> 6-CONTINENTS -> MIMI-CARE',
+        approvalStatus: 'ENCRYPTED-ACTIVE',
+        cartoonGuardToken: 'DORA-GUARD-000.5',
+      }}
+      topRightSlot={
+        <button
+          type="button"
+          aria-pressed={voiceActive}
+          onClick={() => {
+            const next = !voiceActive;
+            setVoiceActive(next);
+            if (next && messages.length > 0) {
+              const lastPlain = glifeDecryptFromDb(messages[messages.length - 1].cipherText);
+              speakMessage(lastPlain);
+            }
+          }}
+          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${
+            voiceActive
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+          }`}
+        >
+          {voiceActive ? '🔊 เสียงมีมี่: เปิด' : '🔇 เสียงมีมี่: ปิด'}
+        </button>
+      }
+      footerSlot="ทุกข้อความ & การคุยเล่นเข้ารหัสลง DB + ถอดรหัสขึ้นเทมเพลต + พิกัด 6 ทวีป"
+    >
+      <div className="space-y-5">
+        {/* แถบเมนูโมดูลแยกส่วน (1 เมนู = 1 โมดูล) */}
+        <nav
+          aria-label="แถบสลับโมดูลหลักของ G-LIFE"
+          className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigateTab?.('mimi')}
+              className="min-h-[44px] px-4 py-2 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 text-white font-extrabold text-xs shadow-sm"
+            >
+              💞 มีมี่คู่ใจ
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab?.('screening')}
+              className="min-h-[44px] px-4 py-2 rounded-2xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 font-bold text-xs transition"
+            >
+              🩺 คัดกรอง
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab?.('vitals')}
+              className="min-h-[44px] px-4 py-2 rounded-2xl bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 font-bold text-xs transition"
+            >
+              💊 ความดัน/ยา
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab?.('sos')}
+              className="min-h-[44px] px-4 py-2 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 font-extrabold text-xs transition"
+            >
+              🚨 SOS ฉุกเฉิน
+            </button>
           </div>
-          <div>
-            <div className="text-sm font-bold text-white flex items-center gap-2">
-              <span>มีมี่ • {ROLE_LABELS[role] || 'เพื่อนคู่ใจ'}</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            </div>
-            <div className="text-[11px] text-pink-200">
-              ดูแลคุณ: <strong>{user.displayName}</strong> ({user.contactRef})
-            </div>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <select value={role} onChange={(e) => setRole(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-pink-500/40 text-xs text-pink-200">
-            <option value="friend">🤝 เพื่อนซี้</option>
-            <option value="sibling">👧 พี่น้อง</option>
-            <option value="lover">💕 คนรัก</option>
-            <option value="parent">🏡 พ่อแม่</option>
-          </select>
-          <select value={provider} onChange={(e) => setProvider(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-indigo-500/40 text-xs text-indigo-200">
-            <option value="auto">🧠 อัตโนมัติ</option>
-            <option value="local">🏠 AI ในเครื่องฟรี</option>
-            <option value="glife">🧬 G-LIFE เรียนรู้เอง</option>
-            <option value="gemini">✨ Gemini</option>
-            <option value="groq">⚡ Groq</option>
-          </select>
-          <button type="button" onClick={onEditProfile} className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">
-            ✏️ แก้ไข
+          <button
+            type="button"
+            onClick={() => onNavigateTab?.('auth')}
+            className="min-h-[44px] px-4 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs shadow-sm transition"
+          >
+            🪪 สมัครสมาชิก / ยืนยัน OTP
           </button>
-          <button type="button" onClick={onLogout} className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-800 text-xs text-rose-300">
-            ออก
-          </button>
-        </div>
-      </div>
+        </nav>
 
-      <div className="flex-1 p-4 space-y-3 overflow-y-auto max-h-[52vh]">
-        {messages.map((m) => (
-          <div key={m.id} className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}>
-            <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow ${m.sender === 'user' ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white rounded-br-sm' : 'bg-slate-800/95 border border-pink-500/20 text-slate-100 rounded-bl-sm'}`}>
-              <div className="whitespace-pre-wrap">{m.text}</div>
-              <div className="mt-1.5 flex items-center justify-between gap-3 text-[10px] opacity-75">
-                <span>{m.time}</span>
-                {m.provider && <span>🤖 {m.provider}</span>}
+        {/* ส่วนหัวข้อมูลผู้ใช้งาน & การปรับบุคลิกมีมี่ */}
+        <div className="p-4 rounded-3xl bg-gradient-to-r from-sky-50 via-white to-pink-50 border border-sky-200/80 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              aria-hidden="true"
+              className="w-12 h-12 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-sky-500 text-white font-black flex items-center justify-center text-xl shadow"
+            >
+              👩‍⚕️
+            </div>
+            <div>
+              <div className="font-black text-slate-900 text-base flex items-center gap-2">
+                <span>มีมี่ • เพื่อนซี้คู่ใจ & ผู้ช่วยสุขภาพ</span>
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+              </div>
+              <div className="text-xs text-slate-600 font-medium">
+                ดูแลคุณ: <span className="font-bold text-slate-900">{userName}</span> ({userPhone})
               </div>
             </div>
           </div>
-        ))}
-        {sending && <div className="text-xs text-pink-300 animate-pulse">มีมี่กำลังพิมพ์ตอบกลับด้วยความห่วงใย...</div>}
-        <div ref={bottomRef} />
-      </div>
 
-      <div className="p-3.5 bg-slate-950 border-t border-slate-800 space-y-2.5">
-        <div className="flex flex-wrap gap-1.5">
-          <button type="button" onClick={() => handleSend('ช่วยสะกิดเตือนให้ฉันดูแลสุขภาพวันนี้หน่อยสิ')} className="px-3 py-1 rounded-full bg-pink-950/60 hover:bg-pink-900 border border-pink-500/30 text-[11px] text-pink-200">
-            🔔 ให้มีมี่สะกิดเตือนดูแลสุขภาพ
-          </button>
-          <button type="button" onClick={() => handleSend('วันนี้รู้สึกเพลียๆ ปวดหัวนิดหน่อย ช่วยดูแลหน่อย')} className="px-3 py-1 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300">
-            🤕 เพลียๆ ปวดหัว
-          </button>
-          <button type="button" onClick={() => handleSend('ขอกำลังใจหน่อย วันนี้เหนื่อยมาก')} className="px-3 py-1 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300">
-            💪 ขอกำลังใจหน่อย
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="เลือกบทบาทของมีมี่"
+              value={toneMode}
+              onChange={(e) => setToneMode(e.target.value as typeof toneMode)}
+              className="min-h-[42px] px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 font-bold text-xs outline-none"
+            >
+              <option value="bestie">💛 เพื่อนซี้คู่ใจ</option>
+              <option value="nurse">🩺 พยาบาลดูแลใกล้ชิด</option>
+              <option value="doctor">👨‍⚕️ คุณหมอซักประวัติ</option>
+              <option value="gentle">🌈 อ่อนโยนสำหรับเด็ก/ผู้สูงอายุ</option>
+            </select>
+
+            <select
+              aria-label="เลือกรูปแบบการตอบกลับ"
+              value={replyStyle}
+              onChange={(e) => setReplyStyle(e.target.value as typeof replyStyle)}
+              className="min-h-[42px] px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 font-bold text-xs outline-none"
+            >
+              <option value="auto">✨ อัตโนมัติ</option>
+              <option value="short">⚡ กระชับอ่านไว</option>
+              <option value="voice">🔊 อ่านออกเสียงทุกข้อความ</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => (onEditProfile ? onEditProfile() : onNavigateTab?.('auth'))}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs transition"
+            >
+              ✏️ แก้ไขข้อมูล (OTP)
+            </button>
+          </div>
         </div>
 
-        <form onSubmit={(e) => { e.preventDefault(); handleSend(); }} className="flex gap-2">
+        {/* พื้นที่ข้อความแชต (ถอดรหัสจากแพ็กเกจ DB ขึ้นมาแสดงผลบนเทมเพลต) */}
+        <div
+          aria-live="polite"
+          className="min-h-[240px] max-h-[340px] overflow-y-auto p-4 rounded-3xl bg-slate-50/90 border border-slate-200/90 space-y-3"
+        >
+          {messages.map((msg) => {
+            const decryptedPlain = glifeDecryptFromDb(msg.cipherText);
+            const isMimi = msg.sender === 'mimi';
+            return (
+              <div
+                key={msg.id}
+                className={`flex flex-col ${isMimi ? 'items-start' : 'items-end'}`}
+              >
+                <div
+                  className={`max-w-[88%] sm:max-w-[78%] p-4 rounded-2xl shadow-xs space-y-1.5 ${
+                    isMimi
+                      ? 'bg-white border border-sky-200 text-slate-900'
+                      : 'bg-gradient-to-r from-sky-600 to-teal-600 text-white'
+                  }`}
+                >
+                  <p className="font-medium leading-relaxed">{decryptedPlain}</p>
+                  <div
+                    className={`text-[10px] flex flex-wrap items-center justify-between gap-2 pt-1 border-t ${
+                      isMimi
+                        ? 'border-slate-100 text-slate-500'
+                        : 'border-white/20 text-sky-100'
+                    }`}
+                  >
+                    <span>{msg.timeStr}</span>
+                    <span>
+                      🔐 {msg.tag} • {msg.nodesCount} ทวีป
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* ปุ่มด่วนสำหรับทุกกลุ่มวัยและผู้ไม่สะดวกพิมพ์ */}
+        <div className="flex flex-wrap gap-2">
+          {QUICK_PROMPTS.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => handleSendText(item.label)}
+              className="min-h-[46px] px-4 py-2 rounded-2xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-800 font-bold text-xs shadow-2xs transition"
+            >
+              {item.icon} {item.label}
+            </button>
+          ))}
+        </div>
+
+        {/* ช่องพิมพ์ส่งข้อความ */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSendText(inputText);
+          }}
+          className="flex flex-col sm:flex-row gap-2.5"
+        >
           <input
             type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={`พิมพ์คุยกับมีมี่ (${ROLE_LABELS[role] || 'เพื่อนคู่ใจ'}) ได้เลยค่ะ...`}
-            className="flex-1 px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:border-pink-500 focus:outline-none"
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            placeholder="พิมพ์คุยกับมีมี่ ถามอาการ หรือคุยเล่นได้เลยค่ะ (เข้ารหัสลง DB ทุกข้อความ)..."
+            className="flex-1 min-h-[52px] px-4 py-3 rounded-2xl bg-white border-2 border-slate-300 text-slate-900 font-medium focus:border-sky-600 outline-none"
           />
-          <button type="submit" disabled={sending || !input.trim()} className="px-5 py-3 rounded-xl bg-gradient-to-r from-pink-600 to-indigo-600 hover:from-pink-500 hover:to-indigo-500 text-white text-sm font-bold shadow disabled:opacity-50">
-            ส่ง
+          <button
+            type="submit"
+            className="min-h-[52px] px-7 py-3 rounded-2xl bg-gradient-to-r from-sky-600 via-teal-600 to-emerald-600 hover:from-sky-500 hover:to-emerald-500 text-white font-extrabold shadow-md transition"
+          >
+            🚀 ส่งข้อความ
           </button>
         </form>
       </div>
-    </div>
+    </GlifeGraphicTemplate>
   );
 }
