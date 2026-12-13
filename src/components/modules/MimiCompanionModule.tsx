@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 import type { GlifeSessionUser } from './AuthProfileModule';
 import React, { useState } from 'react';
 import GlifeGraphicTemplate, {
@@ -93,8 +93,7 @@ export default function MimiCompanionModule({
     }
     return `มีมี่ได้รับข้อความ "${rawInput}" แล้วนะ ${userName}! ทุกคำถามและเรื่องที่คุยเล่นกับมีมี่ถูกเข้ารหัสพร้อมบันทึกเวลาและพิกัด 6 ทวีปให้ปลอดภัยเรียบร้อยค่ะ`;
   };
-
-  const handleSendText = (textToSend: string) => {
+  const handleSendText = async (textToSend: string) => {
     const clean = textToSend.trim();
     if (!clean) return;
 
@@ -108,7 +107,51 @@ export default function MimiCompanionModule({
       guardToken: 'DORA-GUARD-000.5',
     });
 
-    const replyPlain = buildMimiReply(clean);
+    const userMsgItem: MimiChatItem = {
+      id: `USR-${Date.now()}`,
+      sender: 'user',
+      cipherText: userEnv.cipher,
+      timeStr: nowTime,
+      tag: 'เข้ารหัสส่งลง DB แล้ว',
+      nodesCount: userEnv.multiContinentRefs.length,
+    };
+
+    setMessages((prev) => [...prev, userMsgItem]);
+    setInputText('');
+
+    let replyPlain = '';
+    let replyTag = 'ถอดรหัสแสดงผลบนเทมเพลต';
+
+    try {
+      const actorIdentifier =
+        user?.phoneOrRef || userPhone || userId || 'GUEST_USER';
+
+      const res = await fetch('/api/mimi/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: clean,
+          actorRef: actorIdentifier,
+          relationRole: toneMode === 'gentle' ? 'lover' : 'friend',
+        }),
+      });
+
+      const data = await res.json().catch(() => null);
+
+      if (res.ok && data?.ok && typeof data?.reply === 'string' && data.reply.trim()) {
+        replyPlain = data.reply.trim();
+        replyTag = data.provider
+          ? `${data.provider} • ถอดรหัสแสดงผลบนเทมเพลต`
+          : 'AI ตอบกลับ • ถอดรหัสแสดงผลบนเทมเพลต';
+      } else {
+        replyPlain = buildMimiReply(clean);
+        replyTag = 'โหมดสำรอง • ถอดรหัสแสดงผลบนเทมเพลต';
+      }
+    } catch {
+      replyPlain = buildMimiReply(clean);
+      replyTag = 'โหมดสำรอง • ถอดรหัสแสดงผลบนเทมเพลต';
+    }
+
     const mimiEnv = glifeEncryptForDb(replyPlain, {
       channel: 'MIMI-AI-REPLY-DB',
       guardToken: 'DORA-GUARD-000.5',
@@ -117,25 +160,19 @@ export default function MimiCompanionModule({
     setMessages((prev) => [
       ...prev,
       {
-        id: `USR-${Date.now()}`,
-        sender: 'user',
-        cipherText: userEnv.cipher,
-        timeStr: nowTime,
-        tag: 'เข้ารหัสส่งลง DB แล้ว',
-        nodesCount: userEnv.multiContinentRefs.length,
-      },
-      {
         id: `MIMI-${Date.now() + 1}`,
         sender: 'mimi',
         cipherText: mimiEnv.cipher,
-        timeStr: nowTime,
-        tag: 'ถอดรหัสแสดงผลบนเทมเพลต',
+        timeStr: new Date().toLocaleTimeString('th-TH', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        tag: replyTag,
         nodesCount: mimiEnv.multiContinentRefs.length,
       },
     ]);
 
     speakMessage(replyPlain);
-    setInputText('');
   };
 
   return (
@@ -351,3 +388,4 @@ export default function MimiCompanionModule({
     </GlifeGraphicTemplate>
   );
 }
+
