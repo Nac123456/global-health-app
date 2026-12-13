@@ -124,7 +124,7 @@ export default function MimiCompanionModule({
 
     try {
       const actorIdentifier =
-        user?.phoneOrRef || userPhone || userId || 'GUEST_USER';
+        userPhone || userId || 'GUEST_USER';
 
       const res = await fetch('/api/mimi/chat', {
         method: 'POST',
@@ -388,4 +388,5 @@ export default function MimiCompanionModule({
     </GlifeGraphicTemplate>
   );
 }
+
 
