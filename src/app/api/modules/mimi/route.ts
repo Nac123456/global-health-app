@@ -4,51 +4,22 @@ import { encryptForVault } from '@/lib/glife-vault';
 
 type Turn = { sender?: string; text?: string };
 
+const GROQ_ENDPOINT = ['https://api.groq.com', 'openai', 'v1', 'chat', 'completions'].join('/');
+const OPENROUTER_ENDPOINT = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
+
 async function runBrain(sys: string, msg: string, img?: string, hist: Turn[] = []) {
   const qKey = (process.env.GROQ_API_KEY || '').trim();
   const rKey = (process.env.OPENROUTER_API_KEY || '').trim();
-  const gKey = (process.env.GEMINI_API_KEY || '').trim();
   const reasons: string[] = [];
 
   const ctx = hist.slice(-6).map((h) => `${h.sender === 'user' ? 'ผู้ใช้' : 'มีมี่'}: ${h.text || ''}`).join('\n');
   const prompt = ctx ? `${sys}\n\nบริบท:\n${ctx}\n\nข้อความล่าสุด:\n${msg}` : `${sys}\n\nข้อความล่าสุด:\n${msg}`;
 
-  // 1. หากมีรูปภาพ -> ใช้ OpenRouter (openrouter/free)
-  if (img && rKey) {
-    try {
-      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${rKey}`,
-          'HTTP-Referer': 'https://global-health-app-seven.vercel.app',
-          'X-Title': 'G-LIFE Global Care',
-        },
-        body: JSON.stringify({
-          model: 'openrouter/free',
-          messages: [{
-            role: 'user',
-            content: [
-              { type: 'text', text: `${sys}\n\n${msg || 'ช่วยวิเคราะห์รูปภาพใบหน้าหรือเครื่องวัดความดันนี้ให้หน่อยค่ะ'}` },
-              { type: 'image_url', image_url: { url: img } },
-            ],
-          }],
-        }),
-      });
-      const d = await r.json().catch(() => ({}));
-      const t = d?.choices?.[0]?.message?.content?.trim();
-      if (r.ok && t) return { reply: t, provider: '📷 OpenRouter Vision' };
-      reasons.push(`OR-Vision: ${r.status} ${d?.error?.message || ''}`.trim());
-    } catch (e) {
-      reasons.push(`OR-Vision: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
-
-  // 2. Groq (โมเดลเร็วและเสถียร)
+  // 1. Groq (โมเดลหลักที่เสถียรและเร็ว)
   if (qKey && !img) {
     for (const gm of ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile']) {
       try {
-        const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        const r = await fetch(GROQ_ENDPOINT, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${qKey}` },
           body: JSON.stringify({
@@ -62,16 +33,21 @@ async function runBrain(sys: string, msg: string, img?: string, hist: Turn[] = [
         const t = d?.choices?.[0]?.message?.content?.trim();
         if (r.ok && t) return { reply: t, provider: `⚡ Groq (${gm})` };
         reasons.push(`Groq(${gm}): ${r.status} ${d?.error?.message || ''}`.trim());
-      } catch (e) {
-        reasons.push(`Groq(${gm}): ${e instanceof Error ? e.message : String(e)}`);
-      }
+      } catch (e) { reasons.push(`GroqErr: ${String(e)}`); }
     }
   }
 
-  // 3. OpenRouter (openrouter/free)
+  // 2. OpenRouter (รองรับทั้งคุยทั่วไปและวิเคราะห์รูปภาพผ่าน openrouter/free)
   if (rKey) {
     try {
-      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      const userContent = img
+        ? [
+            { type: 'text', text: `${sys}\n\n${msg || 'ช่วยวิเคราะห์ภาพใบหน้าหรือเครื่องวัดความดันนี้ให้หน่อยค่ะ'}` },
+            { type: 'image_url', image_url: { url: img } },
+          ]
+        : prompt;
+
+      const r = await fetch(OPENROUTER_ENDPOINT, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -81,39 +57,22 @@ async function runBrain(sys: string, msg: string, img?: string, hist: Turn[] = [
         },
         body: JSON.stringify({
           model: 'openrouter/free',
-          messages: [{ role: 'system', content: sys }, { role: 'user', content: prompt }],
+          messages: img
+            ? [{ role: 'user', content: userContent }]
+            : [{ role: 'system', content: sys }, { role: 'user', content: prompt }],
           temperature: 0.75,
           max_tokens: 600,
         }),
       });
       const d = await r.json().catch(() => ({}));
       const t = d?.choices?.[0]?.message?.content?.trim();
-      if (r.ok && t) return { reply: t, provider: '🌐 OpenRouter AI' };
+      if (r.ok && t) return { reply: t, provider: img ? '📷 OpenRouter Vision' : '🌐 OpenRouter AI' };
       reasons.push(`OpenRouter: ${r.status} ${d?.error?.message || ''}`.trim());
-    } catch (e) {
-      reasons.push(`OpenRouter: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
-
-  // 4. Gemini สำรอง
-  if (gKey) {
-    try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(gKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-      });
-      const d = await r.json().catch(() => ({}));
-      const t = d?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (r.ok && t) return { reply: t, provider: '✨ Gemini' };
-      reasons.push(`Gemini: ${r.status} ${d?.error?.message || ''}`.trim());
-    } catch (e) {
-      reasons.push(`Gemini: ${e instanceof Error ? e.message : String(e)}`);
-    }
+    } catch (e) { reasons.push(`ORErr: ${String(e)}`); }
   }
 
   return {
-    reply: `มีมี่รับทราบเรื่อง "${msg}" แล้วค่ะ (${reasons.join(' | ')}) เบื้องต้นพักผ่อนให้เพียงพอและดื่มน้ำสะอาดนะคะ มีอะไรเล่าให้มีมี่ฟังได้เสมอค่ะ 💖`,
+    reply: `มีมี่รับทราบเรื่อง "${msg}" แล้วค่ะ (${reasons.join(' | ')}) พักผ่อนให้เพียงพอนะคะ มีอะไรให้มีมี่ช่วยบอกได้เสมอค่ะ 💖`,
     provider: 'โหมดสำรองมีมี่',
   };
 }
