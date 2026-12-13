@@ -228,6 +228,23 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
           <button type="button" onClick={() => snapRef.current?.click()} className="px-3 py-1.5 rounded-full bg-slate-950 border border-emerald-700/60 text-xs text-emerald-200 font-semibold">ถ่ายรูปมือถือ</button>
           <button type="button" onClick={() => fileRef.current?.click()} className="px-3 py-1.5 rounded-full bg-slate-950 border border-slate-700 text-xs text-slate-300 font-semibold">เลือกรูป/เครื่องวัด</button>
           <button type="button" onClick={() => setIotOpen((v) => !v)} className={`px-3 py-1.5 rounded-full border text-xs font-semibold ${iotOpen ? 'bg-cyan-600 text-slate-950 border-cyan-400' : 'bg-slate-950 text-cyan-300 border-slate-700'}`}>IoT / ความดัน</button>
+          <button type="button" onClick={() => handleSend('🎙️ ช่วยฟังเสียงไอและวิเคราะห์จังหวะลมหายใจให้หน่อยค่ะ ตอนนี้มีหายใจหอบหรือเจ็บหน้าอกไหมคะ')} className="px-3 py-1.5 rounded-full bg-purple-950/80 border border-purple-500/40 text-xs text-purple-200 font-semibold">🎙️ เสียงไอ/ลมหายใจ</button>
+          <button type="button" onClick={async () => {
+            try {
+              const r = await fetch('/api/weather');
+              const w = await r.json();
+              const temp = w?.temp ?? '29';
+              const hum = w?.humidity ?? '65';
+              const pm25 = w?.pm25 ?? '28';
+              handleSend(`🌤️ สภาพอากาศรอบตัวตอนนี้: อุณหภูมิ ${temp}°C ความชื้น ${hum}% ฝุ่น PM2.5 อยู่ที่ ${pm25} µg/m³ ช่วยแนะนำการดูแลสุขภาพสำหรับผู้สูงอายุ เด็ก และกลุ่มเปราะบางหน่อยค่ะ`);
+            } catch {
+              handleSend('🌤️ ช่วยเช็กสภาพอากาศและฝุ่น PM2.5 รอบตัวให้หน่อยค่ะ แนะนำการดูแลผู้สูงอายุและเด็กด้วยนะคะ');
+            }
+          }} className="px-3 py-1.5 rounded-full bg-sky-950/80 border border-sky-500/40 text-xs text-sky-200 font-semibold">🌤️ อากาศ/PM2.5</button>
+          <button type="button" onClick={() => handleSend('💧 เช็กการดื่มน้ำและกินยาประจำวันหน่อยค่ะ วันนี้ดื่มน้ำครบหรือยังคะ')} className="px-3 py-1.5 rounded-full bg-teal-950/80 border border-teal-500/40 text-xs text-teal-200 font-semibold">💧 น้ำดื่ม/กินยา</button>
+          <button type="button" onClick={() => handleSend('👴 ขอคำแนะนำดูแลผู้สูงอายุวันนี้หน่อยค่ะ ทั้งเรื่องเดินทรงตัว ความดัน และการพักผ่อน')} className="px-3 py-1.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-xs text-amber-200 font-semibold">👴 ดูแลผู้สูงอายุ</button>
+          <button type="button" onClick={() => handleSend('👶 ขอคำแนะนำดูแลเด็กเล็กวันนี้หน่อยค่ะ เรื่องไข้ การกิน การนอน และอาการผิดปกติ')} className="px-3 py-1.5 rounded-full bg-pink-950/80 border border-pink-500/40 text-xs text-pink-200 font-semibold">👶 ดูแลเด็กเล็ก</button>
+          <button type="button" onClick={() => handleSend('🧠 ช่วยเช็กความจำ อารมณ์ และความเครียดของวันนี้ให้หน่อยค่ะ')} className="px-3 py-1.5 rounded-full bg-indigo-950/80 border border-indigo-500/40 text-xs text-indigo-200 font-semibold">🧠 ความจำ/อารมณ์</button>
         </div>
 
         <form onSubmit={(e) => { e.preventDefault(); handleSend(); }} className="flex gap-2">
