@@ -94,7 +94,11 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
     setSpeakingId(null);
   };
 
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const speakMsg = (id: string, txt: string) => {
+    setVoiceStatus(null);
+    setVoiceStatus(null);
     if (speakingId === id) { stopAudio(); return; }
     stopAudio(); setSpeakingId(id);
     const clean = txt.replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim();
@@ -103,7 +107,7 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
         const u = new SpeechSynthesisUtterance(clean); u.lang = 'th-TH';
         const v = window.speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith('th'));
         if (v) u.voice = v;
-        u.onend = () => setSpeakingId(null); u.onerror = () => setSpeakingId(null);
+        u.onend = () => setSpeakingId(null); u.onerror = () => { setSpeakingId(null); setVoiceStatus("อุปกรณ์/เบราว์เซอร์นี้ไม่รองรับเสียงอ่านภาษาไทย (ลองเปิดใน Chrome หรือเพิ่มเสียงภาษาไทยในเครื่อง)"); };
         window.speechSynthesis.speak(u);
       } catch { setSpeakingId(null); }
     };
@@ -140,12 +144,12 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 p-2 rounded-2xl bg-slate-900 border border-slate-800">
           <div className="flex gap-1.5">
-            <button type="button" onClick={() => setRole(role === 'friend' ? 'lover' : 'friend')} className="px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-pink-300">{role === 'friend' ? 'เพื่อนคู่คิด' : 'ห่วงใยพิเศษ'}</button>
-            <button type="button" onClick={() => setMenuOpen((v) => !v)} className="px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-cyan-300">{menuOpen ? 'ปิดเมนู' : 'แผนก / อาการ'}</button>
+            <button type="button" onClick={() => setRole(role === 'friend' ? 'lover' : 'friend')} className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-pink-300 whitespace-nowrap shrink-0">{role === 'friend' ? 'เพื่อนคู่คิด' : 'ห่วงใยพิเศษ'}</button>
+            <button type="button" onClick={() => setMenuOpen((v) => !v)} className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-cyan-300 whitespace-nowrap shrink-0">{menuOpen ? 'ปิดเมนู' : 'แผนก / อาการ'}</button>
           </div>
           <div className="flex gap-1">
-            <button type="button" onClick={() => setLargeTxt((v) => !v)} className={`px-2 py-1 rounded-lg text-xs font-bold ${largeTxt ? 'bg-amber-500 text-slate-950' : 'bg-slate-950 text-slate-300'}`}>ตัวใหญ่</button>
-            <button type="button" onClick={() => setHighCtr((v) => !v)} className={`px-2 py-1 rounded-lg text-xs font-bold ${highCtr ? 'bg-yellow-400 text-slate-950' : 'bg-slate-950 text-slate-300'}`}>คมชัด</button>
+            <button type="button" onClick={() => setLargeTxt((v) => !v)} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 ${largeTxt ? 'bg-amber-500 text-slate-950' : 'bg-slate-950 text-slate-300'}`}>ตัวใหญ่</button>
+            <button type="button" onClick={() => setHighCtr((v) => !v)} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 ${highCtr ? 'bg-yellow-400 text-slate-950' : 'bg-slate-950 text-slate-300'}`}>คมชัด</button>
           </div>
         </div>
 
@@ -202,7 +206,7 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
             </div>
           ))}
           {sending && <div className="text-xs text-pink-200 animate-pulse">มีมี่กำลังวิเคราะห์และเตรียมคำถามซักอาการค่ะ...</div>}
-          <div ref={endRef} />
+          {voiceStatus && <div className="text-[11px] text-amber-300 bg-amber-950/40 border border-amber-600/40 rounded-xl px-2.5 py-1.5">{voiceStatus}</div>}{voiceStatus && <div className="text-[11px] text-amber-300 bg-amber-950/40 border border-amber-600/40 rounded-xl px-2.5 py-1.5">{voiceStatus}</div>}<div ref={endRef} />
         </div>
 
         {imgB64 && (
