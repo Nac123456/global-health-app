@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import React, { useState, useEffect, useRef } from 'react';
 import GlifeModuleTemplate, { TemplateNavTab } from '@/components/core/GlifeModuleTemplate';
 import { GlifeSessionUser } from './AuthProfileModule';
@@ -65,7 +65,7 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
         streamRef.current = st;
         if (videoRef.current) { videoRef.current.srcObject = st; await videoRef.current.play().catch(() => {}); }
       } catch {
-        if (active) setCamNote('เปิดกล้องสดไม่ได้ สามารถกด "ถ่ายรูปมือถือ" หรือ "เลือกรูป" ได้ทันทีค่ะ');
+        if (active) setCamNote('เบราว์เซอร์ในแชต/WebView บล็อกกล้องสดค่ะ ให้กด "ถ่ายรูปมือถือ" / "เลือกรูป" หรือกดเมนูเปิดใน Chrome เพื่อใช้กล้องสดค่ะ');
       }
     })();
     return () => { active = false; streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; };

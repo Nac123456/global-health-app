@@ -1,4 +1,4 @@
-﻿import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { encryptForVault } from '@/lib/glife-vault';
 
@@ -14,7 +14,7 @@ async function runBrain(sys: string, msg: string, img?: string, hist: Turn[] = [
   const prompt = ctx ? `${sys}\n\nบริบท:\n${ctx}\n\nข้อความล่าสุด:\n${msg}` : `${sys}\n\nข้อความล่าสุด:\n${msg}`;
 
   if (gKey) {
-    const models = img ? ['gemini-2.5-flash', 'gemini-2.0-flash'] : ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
     for (const m of models) {
       try {
         const parts: Record<string, unknown>[] = [{ text: prompt }];
