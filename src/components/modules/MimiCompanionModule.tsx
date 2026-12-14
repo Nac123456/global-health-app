@@ -42,6 +42,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const [awayReminder, setAwayReminder] = useState<string | null>(null);
   const [iotOpen, setIotOpen] = useState(false);
   const [bpSys, setBpSys] = useState('');
   const [bpDia, setBpDia] = useState('');
@@ -53,6 +54,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const snapRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const leftAtRef = useRef<number | null>(null);
   const key = `glife_mimi_v3_${user.id}`;
 
   useEffect(() => {
@@ -123,6 +125,48 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       streamRef.current = null;
     };
   }, [camOpen, facing]);
+
+  // แจ้งเตือนเมื่อสลับไปเล่นแอปอื่นหรือซ่อนหน้าจอ แล้วชวนกลับมาดูแลตัวเอง
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const triggerCareReminder = (awaySeconds: number) => {
+      const msg =
+        awaySeconds >= 10
+          ? `พี่ก้องออกไปเล่นแอปอื่น ${awaySeconds} วินาทีแล้วนะคะ อย่าลืมแวะกลับมาดูแลตัวเอง ดื่มน้ำ พักสายตา และเช็กอาการกับมีมี่ด้วยนะคะ`
+          : 'พี่ก้องสลับไปหน้าอื่นหรือแอปอื่นอยู่ใช่ไหมคะ อย่าลืมกลับมาดูแลสุขภาพและเช็กอาการกับมีมี่นะคะ';
+      setAwayReminder(msg);
+
+      try {
+        if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+          new Notification('มีมี่ • กลับมาดูแลตัวเองนะคะ', { body: msg });
+        }
+      } catch {}
+    };
+
+    const onVisChange = () => {
+      if (document.hidden) {
+        leftAtRef.current = Date.now();
+      } else {
+        const elapsed = leftAtRef.current ? Math.round((Date.now() - leftAtRef.current) / 1000) : 0;
+        leftAtRef.current = null;
+        if (elapsed > 0) {
+          triggerCareReminder(elapsed);
+        }
+      }
+    };
+
+    const onBlur = () => {
+      if (!leftAtRef.current) leftAtRef.current = Date.now();
+    };
+
+    document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   const stopCam = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -218,18 +262,24 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       stopAudio();
       return;
     }
-    const lastMimi = [...messages].reverse().find((m) => m.sender === 'mimi' && m.text.trim());
-    if (!lastMimi) {
+    const targetText =
+      awayReminder ||
+      [...messages]
+        .reverse()
+        .find((m) => m.sender === 'mimi' && m.text.trim())?.text ||
+      '';
+    if (!targetText) {
       setVoiceStatus('ยังไม่มีข้อความของมีมี่ให้อ่านออกเสียงค่ะ');
       return;
     }
-    speakMsg(lastMimi.id, lastMimi.text);
+    speakMsg('top-audio', targetText);
   };
 
   const handleSend = async (customText?: string, iotPayload?: string) => {
     const txt = (customText ?? input).trim();
     const img = imgB64;
     if ((!txt && !img && !iotPayload) || sending) return;
+    setAwayReminder(null);
     const uMsg: ChatMsg = {
       id: `u-${Date.now()}`,
       sender: 'user',
@@ -289,7 +339,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
 
   return (
     <GlifeModuleTemplate title="มีมี่ผู้ช่วยดูแลสุขภาพ" subtitle={`${dept} • ${role}`} tabs={tabs}>
-      <div className="space-y-3 rounded-3xl bg-[#f8fafc] p-3 sm:p-4 text-slate-800 border border-slate-200/90 shadow-sm">
+      <div className="space-y-3 rounded-3xl bg-white p-3 sm:p-4 text-slate-800 border border-slate-200/90 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-200/80">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -311,8 +361,8 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
             <button
               type="button"
               onClick={handleTopPlayToggle}
-              title={isPlayingAudio ? 'หยุดเล่นเสียง' : 'เล่นเสียงข้อความล่าสุด'}
-              aria-label={isPlayingAudio ? 'หยุดเล่นเสียง' : 'เล่นเสียงข้อความล่าสุด'}
+              title={isPlayingAudio ? 'หยุดเล่นเสียง' : 'เล่นเสียง'}
+              aria-label={isPlayingAudio ? 'หยุดเล่นเสียง' : 'เล่นเสียง'}
               className={`px-3 py-1.5 rounded-full text-xs font-semibold transition whitespace-nowrap shrink-0 ${
                 isPlayingAudio
                   ? 'bg-emerald-600 text-white'
@@ -363,6 +413,32 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
             </button>
           </div>
         </div>
+
+        {awayReminder && (
+          <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+            <div className="flex-1 min-w-[200px] leading-relaxed">
+              <span className="font-bold">แจ้งเตือนดูแลตัวเอง: </span>
+              {awayReminder}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => speakMsg('away-reminder', awayReminder)}
+                className="px-2.5 py-1 rounded-full bg-white border border-amber-300 font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                ฟังเสียง
+              </button>
+              <button
+                type="button"
+                onClick={() => setAwayReminder(null)}
+                aria-label="ปิดการแจ้งเตือน"
+                className="px-2.5 py-1 rounded-full bg-amber-900 text-white font-semibold hover:bg-amber-800"
+              >
+                รับทราบ
+              </button>
+            </div>
+          </div>
+        )}
 
         {menuOpen && (
           <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2">
