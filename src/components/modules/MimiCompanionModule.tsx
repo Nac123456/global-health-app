@@ -24,7 +24,25 @@ const DEPTS = ['อายุรกรรมทั่วไป', 'ผิวหน
 const QUICK = ['ปวดหัว / เวียนหัว', 'แน่นหน้าอก / ใจสั่น', 'มีไข้ / ไอ / เจ็บคอ', 'ขอคำแนะนำเชิงรุก'];
 const nowHM = () => new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
 
+function sanitizeDisplayName(rawName?: string): string {
+  const cleaned = String(rawName || '')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '')
+    .replace(/\b[0-9a-f]{16,}\b/gi, '')
+    .trim();
+  return cleaned || 'พี่ก้อง';
+}
+
+function sanitizeMimiReply(rawText: string, displayName: string): string {
+  const safeName = sanitizeDisplayName(displayName);
+  return String(rawText || '')
+    .replace(/คุณ[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, `คุณ${safeName}`)
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, safeName)
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export default function MimiCompanionModule({ user, tabs }: Props) {
+  const friendlyName = sanitizeDisplayName(user.displayName);
   const [role, setRole] = useState(user.relationRole || 'friend');
   const [dept, setDept] = useState(DEPTS[0]);
   const [input, setInput] = useState('');
@@ -63,7 +81,10 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       if (s) {
         const p = JSON.parse(s);
         if (Array.isArray(p) && p.length) {
-          setMessages(p);
+          const normalized = (p as ChatMsg[]).map((m) =>
+            m.sender === 'mimi' ? { ...m, text: sanitizeMimiReply(m.text, friendlyName) } : m
+          );
+          setMessages(normalized);
           return;
         }
       }
@@ -72,12 +93,12 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       {
         id: 'w1',
         sender: 'mimi',
-        text: `สวัสดีค่ะคุณ ${user.displayName} มีมี่พร้อมซักอาการ วิเคราะห์ภาพ และดูแลสุขภาพให้แล้วนะคะ`,
+        text: `สวัสดีค่ะคุณ${friendlyName} มีมี่พร้อมซักอาการ วิเคราะห์ภาพ และดูแลสุขภาพให้แล้วนะคะ`,
         provider: 'มีมี่ AI',
         time: nowHM(),
       },
     ]);
-  }, [key, user.displayName]);
+  }, [key, friendlyName]);
 
   useEffect(() => {
     if (messages.length) {
@@ -126,7 +147,6 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
     };
   }, [camOpen, facing]);
 
-  // แจ้งเตือนเมื่อสลับไปเล่นแอปอื่นหรือซ่อนหน้าจอ แล้วชวนกลับมาดูแลตัวเอง
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
@@ -217,7 +237,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
     stopAudio();
     setSpeakingId(id);
     setIsPlayingAudio(true);
-    const clean = txt.replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim();
+    const clean = sanitizeMimiReply(txt, friendlyName).replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim();
     const fallbackTTS = () => {
       try {
         const u = new SpeechSynthesisUtterance(clean);
@@ -299,6 +319,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: user.id,
+          userName: friendlyName,
           message: txt,
           imageBase64: img,
           iotReading: iotPayload,
@@ -309,14 +330,15 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         }),
       });
       const d = await res.json().catch(() => ({}));
+      const rawReply =
+        d.reply ||
+        'มีมี่รับข้อมูลแล้วค่ะ ขอซักอาการเพิ่มหน่อยนะคะว่าเริ่มเป็นเมื่อไหร่และรุนแรงแค่ไหนคะ';
       setMessages((p) => [
         ...p,
         {
           id: `m-${Date.now()}`,
           sender: 'mimi',
-          text:
-            d.reply ||
-            'มีมี่รับข้อมูลแล้วค่ะ ขอซักอาการเพิ่มหน่อยนะคะว่าเริ่มเป็นเมื่อไหร่และรุนแรงแค่ไหนคะ',
+          text: sanitizeMimiReply(rawReply, friendlyName),
           provider: d.provider || 'มีมี่ AI',
           time: nowHM(),
         },
@@ -361,24 +383,15 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
             <button
               type="button"
               onClick={handleTopPlayToggle}
-              title={isPlayingAudio ? 'หยุดเล่นเสียง' : 'เล่นเสียง'}
-              aria-label={isPlayingAudio ? 'หยุดเล่นเสียง' : 'เล่นเสียง'}
+              title={isPlayingAudio ? 'หยุดเสียง' : 'เล่นเสียง'}
+              aria-label={isPlayingAudio ? 'หยุดเสียง' : 'เล่นเสียง'}
               className={`px-3 py-1.5 rounded-full text-xs font-semibold transition whitespace-nowrap shrink-0 ${
                 isPlayingAudio
-                  ? 'bg-emerald-600 text-white'
+                  ? 'bg-rose-600 text-white hover:bg-rose-700'
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
               }`}
             >
-              {isPlayingAudio ? '⏸ หยุดเล่น' : '▶ Play'}
-            </button>
-            <button
-              type="button"
-              onClick={stopAudio}
-              title="หยุดเสียง"
-              aria-label="หยุดเสียง"
-              className="w-8 h-8 rounded-full bg-white border border-slate-200 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center justify-center transition whitespace-nowrap shrink-0"
-            >
-              ⏹
+              {isPlayingAudio ? '⏹ หยุด' : '▶ Play'}
             </button>
             <button
               type="button"
@@ -615,7 +628,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
                   />
                 )}
                 <div className={`${largeTxt ? 'text-base' : 'text-sm'} whitespace-pre-line leading-relaxed`}>
-                  {m.text}
+                  {m.sender === 'mimi' ? sanitizeMimiReply(m.text, friendlyName) : m.text}
                 </div>
                 <div className="mt-1.5 flex items-center justify-between gap-3 text-[11px] text-slate-500">
                   <span>
