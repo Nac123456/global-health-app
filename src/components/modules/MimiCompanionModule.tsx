@@ -36,6 +36,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
   const [camNote, setCamNote] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [compactChat, setCompactChat] = useState(false);
   const [largeTxt, setLargeTxt] = useState(false);
   const [highCtr, setHighCtr] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -279,10 +280,19 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
               onClick={() => setMenuOpen((v) => !v)}
               className="px-3 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition whitespace-nowrap shrink-0"
             >
-              {menuOpen ? 'ปิดแผนก' : 'แผนก / อาการ'}
+              {menuOpen ? '− ปิดแผนก' : 'แผนก / อาการ'}
             </button>
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCompactChat((v) => !v)}
+              title={compactChat ? 'ขยายกรอบแชต' : 'ย่อกรอบแชต'}
+              aria-label={compactChat ? 'ขยายกรอบแชต' : 'ย่อกรอบแชต'}
+              className="w-8 h-8 rounded-full bg-white border border-slate-200 text-sm font-bold text-slate-700 hover:bg-slate-100 flex items-center justify-center transition whitespace-nowrap shrink-0"
+            >
+              {compactChat ? '+' : '−'}
+            </button>
             <button
               type="button"
               onClick={() => setLargeTxt((v) => !v)}
@@ -310,6 +320,17 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
 
         {menuOpen && (
           <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">เลือกแผนกและอาการด่วน</span>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label="ยุบแผงแผนกและอาการ"
+                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold flex items-center justify-center"
+              >
+                −
+              </button>
+            </div>
             <select
               value={dept}
               onChange={(e) => setDept(e.target.value)}
@@ -341,6 +362,17 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
 
         {camOpen && (
           <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2 text-center">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-700">กล้องดูอาการ</span>
+              <button
+                type="button"
+                onClick={stopCam}
+                aria-label="ยุบกล้อง"
+                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold flex items-center justify-center"
+              >
+                −
+              </button>
+            </div>
             <video
               ref={videoRef}
               autoPlay
@@ -376,7 +408,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
                 onClick={stopCam}
                 className="px-3.5 py-1.5 rounded-full bg-slate-200 text-slate-700 text-xs font-semibold"
               >
-                ปิดกล้อง
+                − ยุบกล้อง
               </button>
             </div>
           </div>
@@ -384,6 +416,17 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
 
         {iotOpen && (
           <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-700">บันทึกค่า IoT / ความดัน</span>
+              <button
+                type="button"
+                onClick={() => setIotOpen(false)}
+                aria-label="ยุบแผง IoT"
+                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold flex items-center justify-center"
+              >
+                −
+              </button>
+            </div>
             <div className="grid grid-cols-3 gap-2">
               <input
                 type="number"
@@ -426,7 +469,11 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
           </div>
         )}
 
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200/80 space-y-3.5 h-[400px] overflow-y-auto">
+        <div
+          className={`p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200/80 space-y-3.5 overflow-y-auto transition-all ${
+            compactChat ? 'h-[230px]' : 'h-[400px]'
+          }`}
+        >
           {messages.map((m) => (
             <div key={m.id} className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}>
               <div
@@ -506,7 +553,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
                 onClick={() => setImgB64(null)}
                 className="px-3 py-1 rounded-full bg-slate-100 text-rose-600 text-xs font-semibold"
               >
-                ลบ
+                − ลบ
               </button>
             </div>
           </div>
@@ -523,101 +570,115 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         <input ref={fileRef} type="file" accept="image/*" onChange={onPickFile} className="hidden" />
 
         {toolsOpen && (
-          <div className="p-3 rounded-2xl bg-white border border-slate-200 flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setFacing('user');
-                setCamOpen(true);
-                setToolsOpen(false);
-              }}
-              className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
-            >
-              กล้องส่องหน้า/ดูอาการ
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                snapRef.current?.click();
-                setToolsOpen(false);
-              }}
-              className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
-            >
-              ถ่ายรูปมือถือ
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                fileRef.current?.click();
-                setToolsOpen(false);
-              }}
-              className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
-            >
-              เลือกรูป/เครื่องวัด
-            </button>
-            <button
-              type="button"
-              onClick={() => setIotOpen((v) => !v)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium ${
-                iotOpen ? 'bg-slate-900 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-              }`}
-            >
-              IoT / ความดัน
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                handleSend(
-                  'ช่วยฟังเสียงไอและวิเคราะห์จังหวะลมหายใจให้หน่อยค่ะ ตอนนี้มีหายใจหอบหรือเจ็บหน้าอกไหมคะ'
-                );
-                setToolsOpen(false);
-              }}
-              className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
-            >
-              เสียงไอ/ลมหายใจ
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                handleSend('เช็กการดื่มน้ำและกินยาประจำวันหน่อยค่ะ วันนี้ดื่มน้ำครบหรือยังคะ');
-                setToolsOpen(false);
-              }}
-              className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
-            >
-              น้ำดื่ม/กินยา
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                handleSend(
-                  'ขอคำแนะนำดูแลผู้สูงอายุวันนี้หน่อยค่ะ ทั้งเรื่องเดินทรงตัว ความดัน และการพักผ่อน'
-                );
-                setToolsOpen(false);
-              }}
-              className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
-            >
-              ดูแลผู้สูงอายุ
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                handleSend('ขอคำแนะนำดูแลเด็กเล็กวันนี้หน่อยค่ะ เรื่องไข้ การกิน การนอน และอาการผิดปกติ');
-                setToolsOpen(false);
-              }}
-              className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
-            >
-              ดูแลเด็กเล็ก
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                handleSend('ช่วยเช็กความจำ อารมณ์ และความเครียดของวันนี้ให้หน่อยค่ะ');
-                setToolsOpen(false);
-              }}
-              className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
-            >
-              ความจำ/อารมณ์
-            </button>
+          <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-600">เครื่องมือและทางลัดดูแลสุขภาพ</span>
+              <button
+                type="button"
+                onClick={() => setToolsOpen(false)}
+                title="ยุบแผงเครื่องมือ"
+                aria-label="ยุบแผงเครื่องมือ"
+                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold flex items-center justify-center transition"
+              >
+                −
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setFacing('user');
+                  setCamOpen(true);
+                  setToolsOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
+              >
+                กล้องส่องหน้า/ดูอาการ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  snapRef.current?.click();
+                  setToolsOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
+              >
+                ถ่ายรูปมือถือ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  fileRef.current?.click();
+                  setToolsOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
+              >
+                เลือกรูป/เครื่องวัด
+              </button>
+              <button
+                type="button"
+                onClick={() => setIotOpen((v) => !v)}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium ${
+                  iotOpen ? 'bg-slate-900 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                }`}
+              >
+                IoT / ความดัน
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSend(
+                    'ช่วยฟังเสียงไอและวิเคราะห์จังหวะลมหายใจให้หน่อยค่ะ ตอนนี้มีหายใจหอบหรือเจ็บหน้าอกไหมคะ'
+                  );
+                  setToolsOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
+              >
+                เสียงไอ/ลมหายใจ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSend('เช็กการดื่มน้ำและกินยาประจำวันหน่อยค่ะ วันนี้ดื่มน้ำครบหรือยังคะ');
+                  setToolsOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
+              >
+                น้ำดื่ม/กินยา
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSend(
+                    'ขอคำแนะนำดูแลผู้สูงอายุวันนี้หน่อยค่ะ ทั้งเรื่องเดินทรงตัว ความดัน และการพักผ่อน'
+                  );
+                  setToolsOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
+              >
+                ดูแลผู้สูงอายุ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSend('ขอคำแนะนำดูแลเด็กเล็กวันนี้หน่อยค่ะ เรื่องไข้ การกิน การนอน และอาการผิดปกติ');
+                  setToolsOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
+              >
+                ดูแลเด็กเล็ก
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSend('ช่วยเช็กความจำ อารมณ์ และความเครียดของวันนี้ให้หน่อยค่ะ');
+                  setToolsOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium"
+              >
+                ความจำ/อารมณ์
+              </button>
+            </div>
           </div>
         )}
 
@@ -631,10 +692,10 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
           <button
             type="button"
             onClick={() => setToolsOpen((v) => !v)}
-            aria-label="เปิดเมนูเครื่องมือและทางลัด"
-            className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-lg font-medium flex items-center justify-center shrink-0 transition"
+            aria-label={toolsOpen ? 'ยุบเมนูเครื่องมือและทางลัด' : 'เปิดเมนูเครื่องมือและทางลัด'}
+            className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-lg font-bold flex items-center justify-center shrink-0 transition"
           >
-            {toolsOpen ? '×' : '+'}
+            {toolsOpen ? '−' : '+'}
           </button>
           <input
             type="text"
