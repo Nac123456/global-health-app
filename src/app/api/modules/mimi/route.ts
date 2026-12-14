@@ -41,6 +41,12 @@ type SpecialistOutput = {
   text: string;
 };
 
+type LearnedSample = {
+  modeTag?: string;
+  input?: string;
+  output?: string;
+};
+
 const OPENROUTER_ENDPOINT = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
 const MIMI_LABEL = 'มีมี่';
 
@@ -91,6 +97,25 @@ function isAffectionOrCasualChat(cleanText: string): boolean {
     return true;
   }
   return !hasExplicitHealthOrSymptomCue(t) && !isGreetingOrNameOnly(t);
+}
+
+function detectConversationModeTag(cleanText: string, hasImage?: boolean): string {
+  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก|ทรุด/.test(cleanText)) {
+    return 'emergency_alert';
+  }
+  if (/ความดัน|ชีพจร|sys|dia|iot/i.test(cleanText)) {
+    return 'iot_vitals';
+  }
+  if (hasImage) {
+    return 'visual_care';
+  }
+  if (isAffectionOrCasualChat(cleanText) || isGreetingOrNameOnly(cleanText)) {
+    return 'casual_companion';
+  }
+  if (hasExplicitHealthOrSymptomCue(cleanText)) {
+    return 'symptom_triage';
+  }
+  return 'casual_companion';
 }
 
 function isContinuationOrNarrativePhrase(cleanText: string): boolean {
@@ -176,7 +201,7 @@ function buildAbsenceGreetingReply(
 ): string {
   const isLongAway = awayDays >= 2 || role === 'away_check';
   const symptomFollowUp = prevContext
-    ? `แล้วอาการ "${prevContext}" ของวันก่อนดีขึ้นหรือยังคะ`
+    ? `แล้วเรื่อง "${prevContext}" ของวันก่อนเป็นยังไงบ้างคะ`
     : 'วันนี้วันของพี่ก้องเป็นยังไงบ้างคะ';
 
   if (isLongAway) {
@@ -376,6 +401,48 @@ async function logIotReadingIfPresent(targetUserId: string, iotReading: string, 
   } catch {}
 }
 
+async function retrieveLearnedExamples(modeTag: string, currentClean: string): Promise<string> {
+  try {
+    const filePath = path.join(process.cwd(), 'data', 'glife-ai-training', 'mimi_conversations.jsonl');
+    const raw = await fs.readFile(filePath, 'utf8');
+    const lines = raw.split(/\r?\n/).filter(Boolean).slice(-120).reverse();
+    const matched: LearnedSample[] = [];
+    const seenOutputs = new Set<string>();
+
+    for (const line of lines) {
+      try {
+        const obj = JSON.parse(line) as Record<string, unknown>;
+        const out = String(obj.output || '').trim();
+        const inp = String(obj.input || '').trim();
+        if (!out || out.length < 18 || seenOutputs.has(out)) continue;
+
+        const sampleMode = String(obj.modeTag || '');
+        const sameMode = sampleMode === modeTag;
+        const keywordOverlap =
+          currentClean.length >= 2 &&
+          (inp.includes(currentClean) || currentClean.includes(inp.slice(0, 8)));
+
+        if (sameMode || keywordOverlap) {
+          seenOutputs.add(out);
+          matched.push({
+            modeTag: sampleMode || modeTag,
+            input: inp.slice(0, 80),
+            output: out.slice(0, 180),
+          });
+          if (matched.length >= 2) break;
+        }
+      } catch {}
+    }
+
+    if (matched.length === 0) return '';
+    return matched
+      .map((m, idx) => `ตัวอย่างที่ ${idx + 1} (${m.modeTag}): ผู้ใช้ "${m.input}" -> มีมี่ "${m.output}"`)
+      .join('\n');
+  } catch {
+    return '';
+  }
+}
+
 function buildFocusedPrompt(
   rawMsg: string,
   who: string,
@@ -383,7 +450,8 @@ function buildFocusedPrompt(
   hist: Turn[],
   profileSummary: string,
   voiceHint: string,
-  awayDays: number
+  awayDays: number,
+  learnedExamples: string
 ): string {
   const rawClean = stripUuid(rawMsg);
   const normalizedClean = normalizeTyposForTriage(rawMsg);
@@ -410,11 +478,12 @@ function buildFocusedPrompt(
   return [
     `แผนกที่เลือก: ${dept}`,
     voiceHint,
-    `สภาพอารมณ์และความเร่งด่วนที่ AI ฝั่งเราจับได้: ${moodNote}`,
+    `สภาพอารมณ์และความเร่งด่วนที่ AI จับได้: ${moodNote}`,
     recentSymptom ? `อาการ/บริบทวันก่อนที่ควรติดตาม: ${recentSymptom}` : '',
     `ข้อความดิบที่พิมพ์: ${rawClean}`,
-    `การแปลคำพิมพ์ผิด/เจตนาคำถาม: ${intentHint}`,
+    `เจตนาคำถาม/การคุย: ${intentHint}`,
     profileSummary ? `บริบทผู้ป่วย/IoT/ประวัติ: ${profileSummary}` : '',
+    learnedExamples ? `คลังตัวอย่างคำตอบที่ดีของระบบเรา (ใช้เป็นแนวทางโทนและจังหวะการตอบ ไม่ต้องก๊อปคำซ้ำ):\n${learnedExamples}` : '',
     recentTurns ? `บริบทการสนทนาล่าสุด:\n${recentTurns}` : '',
     `คำสั่งตอบ: ตอบภาษาไทยให้ตรงประเด็น อ่อนโยน กระชับ ไม่ซ้ำคำถามเดิม และหากเป็นการคุยปกติให้คุยรับเรื่องทั่วไปอย่างเป็นธรรมชาติก่อน`,
   ]
@@ -732,7 +801,7 @@ async function callSingleSpecialist(
         messages: img
           ? [{ role: 'user', content: userContent }]
           : [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
-        temperature: 0.65,
+        temperature: 0.72,
         max_tokens: maxTokens,
       }),
     });
@@ -757,7 +826,8 @@ async function runMultiAgentBrain(
   profileSummary = '',
   isReviewRequest = false,
   voiceHint = '',
-  awayDays = 0
+  awayDays = 0,
+  learnedExamples = ''
 ) {
   if (!img) {
     const emergency = getEmergencyOnlyReply(msg, who);
@@ -765,7 +835,16 @@ async function runMultiAgentBrain(
   }
 
   const rKey = (process.env.OPENROUTER_API_KEY || '').trim();
-  const focusedPrompt = buildFocusedPrompt(msg, who, dept, hist, profileSummary, voiceHint, awayDays);
+  const focusedPrompt = buildFocusedPrompt(
+    msg,
+    who,
+    dept,
+    hist,
+    profileSummary,
+    voiceHint,
+    awayDays,
+    learnedExamples
+  );
   const casualMode = !img && isAffectionOrCasualChat(normalizeTyposForTriage(msg));
 
   if (rKey) {
@@ -775,8 +854,8 @@ async function runMultiAgentBrain(
       callSingleSpecialist(
         rKey,
         img ? 'google/gemma-3-27b-it:free' : 'openrouter/free',
-        'สายดูแลรายบุคคล',
-        `${sys}\nทำหน้าที่เป็น AI สายดูแลหลัก คิดไว อ่อนโยน ตอบตรงประเด็น ผูกกับบริบทของ${who}`,
+        'สมองหลักมีมี่',
+        `${sys}\nทำหน้าที่เป็นสมองหลักของ "มีมี่" ที่รับอารมณ์ คุยเป็นเพื่อน คุยเรื่องทั่วไปก่อนเสมอเมื่อยังไม่มีอาการป่วย และผูกบริบทของ${who}อย่างอ่อนโยน`,
         img
           ? `${focusedPrompt}\nหากมีรูปภาพ ให้ดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่พอกินได้ สิ่งที่ควรลด/เลี่ยง และปริมาณกะประมาณคร่าวๆ ตามบริบทสุขภาพ`
           : focusedPrompt,
@@ -895,6 +974,10 @@ export async function POST(req: NextRequest) {
       String(body.message || '').trim() ||
       (isReviewRequest ? defaultReviewMsg : 'สวัสดีค่ะ');
 
+    const normalizedForReplies = normalizeTyposForTriage(msg);
+    const modeTag = detectConversationModeTag(normalizedForReplies, Boolean(img));
+    const learnedExamples = await retrieveLearnedExamples(modeTag, normalizedForReplies);
+
     const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและเพื่อนคู่คิดของ G-LIFE (ผู้ใช้เป้าหมาย: ${lookupId || who}, ชื่อเรียก: ${who}, หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept})
 ${voiceHint}
 หลักการ:
@@ -915,10 +998,10 @@ ${voiceHint}
       profileSummary,
       isReviewRequest,
       voiceHint,
-      awayDays
+      awayDays,
+      learnedExamples
     );
 
-    const normalizedForReplies = normalizeTyposForTriage(fullMsg);
     const prevSymptom = findRecentSymptomFromHistory(combinedHistory, normalizedForReplies);
     const quickReplies = buildQuickReplies(
       prevSymptom,
@@ -930,6 +1013,7 @@ ${voiceHint}
       await appendTrainingSample({
         timestamp: new Date().toISOString(),
         action,
+        modeTag,
         userId: lookupId || userId,
         threadTitle,
         relationRole: role,
@@ -959,6 +1043,7 @@ ${voiceHint}
       ok: true,
       reply: ai.reply,
       provider: MIMI_LABEL,
+      modeTag,
       voiceBadge,
       quickReplies,
       userId: lookupId || userId,
