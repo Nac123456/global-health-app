@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { supabaseAdmin } from '@/lib/supabase';
 import { encryptForVault } from '@/lib/glife-vault';
 
@@ -12,142 +14,18 @@ function formatHonorific(rawName: string): string {
   return n.startsWith('คุณ') || n.startsWith('พี่') ? n : `คุณ${n}`;
 }
 
-function getInstantCareReply(rawMsg: string, who: string): { reply: string; provider: string } | null {
+function getEmergencyOnlyReply(rawMsg: string, who: string): { reply: string; provider: string } | null {
   const m = rawMsg.replace(/\s+/g, ' ').trim();
   if (!m) return null;
 
   if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก/.test(m)) {
     return {
-      reply: `มีมี่ห่วง${who}มากนะคะ อาการแบบนี้ต้องระวังเป็นพิเศษค่ะ ให้นั่งหรือนอนพักนิ่งๆ ห้ามฝืนเดินนะคะ อาการรุนแรงหรือร้าวไปแขน/กรามไหมคะ ถ้าหายใจลำบากหรืออาการหนัก ให้รีบกดปุ่ม SOS หรือพาไปโรงพยาบาลใกล้บ้านทันทีเลยนะคะ`,
-      provider: '🚨 มีมี่คัดกรองด่วน (0 วิ)',
-    };
-  }
-
-  const bpMatch = m.match(/\b(\d{2,3})\s*[\/\\]\s*(\d{2,3})\b/);
-  if (bpMatch) {
-    const sys = Number(bpMatch[1]);
-    const dia = Number(bpMatch[2]);
-    if (sys >= 50 && sys <= 260 && dia >= 30 && dia <= 180) {
-      if (sys >= 160 || dia >= 100) {
-        return {
-          reply: `มีมี่ดูค่าความดัน ${sys}/${dia} ของ${who}แล้วสูงมากนะคะ ให้นั่งพักนิ่งๆ 15 นาที ห้ามเพิ่งเดินหรือทำงานหนักนะคะ ตอนนี้มีอาการปวดหัว ตาพร่า หรือแน่นหน้าอกร่วมด้วยไหมคะ หากมีให้รีบกดปุ่ม SOS ทันทีค่ะ`,
-          provider: '🚨 วิเคราะห์ความดันด่วน (0 วิ)',
-        };
-      }
-      if (sys >= 140 || dia >= 90) {
-        return {
-          reply: `ค่าความดัน ${sys}/${dia} ของ${who}เริ่มสูงเล็กน้อยนะคะ ลองนั่งพักผ่อน ลดอาหารเค็ม ดื่มน้ำเปล่า แล้วอีก 15 นาทีลองวัดซ้ำดูอีกครั้งนะคะ`,
-          provider: '⚡ วิเคราะห์ความดัน (0 วิ)',
-        };
-      }
-      return {
-        reply: `ค่าความดัน ${sys}/${dia} ของ${who}อยู่ในเกณฑ์ดีเลยค่ะ ดูแลสุขภาพได้ดีมากนะคะ วันนี้มีอาการอ่อนเพลียหรือปวดเมื่อยตรงไหนไหมคะ`,
-        provider: '⚡ วิเคราะห์ความดัน (0 วิ)',
-      };
-    }
-  }
-
-  const sugarMatch = m.match(/(?:น้ำตาล|เบาหวาน|sugar)\s*[:=]?\s*(\d{2,3})/i);
-  if (sugarMatch) {
-    const sugar = Number(sugarMatch[1]);
-    if (sugar >= 20 && sugar <= 600) {
-      if (sugar < 70) {
-        return {
-          reply: `ค่าน้ำตาล ${sugar} ของ${who}ต่ำกว่าปกติมากนะคะ หากรู้สึกใจสั่น มือสั่น หรือเหงื่อออก ให้รีบดื่มน้ำหวานหรืออมลูกอมทันทีเลยนะคะ`,
-          provider: '🚨 เตือนน้ำตาลต่ำ (0 วิ)',
-        };
-      }
-      if (sugar >= 180) {
-        return {
-          reply: `ค่าน้ำตาล ${sugar} ของ${who}สูงกว่าเกณฑ์นะคะ แนะนำดื่มน้ำเปล่าตามมากๆ งดของหวานและแป้งขัดขาว แล้วลองวัดซ้ำตามเวลาที่หมอนัดนะคะ`,
-          provider: '⚡ วิเคราะห์น้ำตาล (0 วิ)',
-        };
-      }
-      return {
-        reply: `ค่าน้ำตาล ${sugar} ของ${who}อยู่ในเกณฑ์ปกติเลยค่ะ คุมอาหารได้ดีมากนะคะ`,
-        provider: '⚡ วิเคราะห์น้ำตาล (0 วิ)',
-      };
-    }
-  }
-
-  if (/เสียงไอ|ลมหายใจ|หายใจหอบ|ไอแห้ง|มีเสมหะ/.test(m)) {
-    return {
-      reply: `มีมี่ช่วยดูเรื่องเสียงไอและลมหายใจให้${who}นะคะ ลองสังเกตว่าไอแห้งหรือมีเสมหะ หายใจเร็วหรือหอบเหนื่อยไหมคะ หากหายใจติดขัด พูดเป็นประโยคไม่ได้ หรือริมฝีปากคล้ำ ให้รีบกดปุ่ม SOS หรือไปพบหมอทันทีเลยนะคะ`,
-      provider: '🎙️ วิเคราะห์ไอ/ลมหายใจ (0 วิ)',
-    };
-  }
-
-  if (/PM2\.?5|สภาพอากาศ|อากาศ|ฝุ่น|อุณหภูมิ/.test(m)) {
-    return {
-      reply: `มีมี่ดูแลเรื่องอากาศและฝุ่นให้${who}นะคะ ช่วงที่อากาศร้อนหรือฝุ่นเยอะ ควรอยู่ในห้องที่อากาศถ่ายเทหรือสวมหน้ากากป้องกันฝุ่น หากเป็นผู้สูงอายุ เด็ก หรือมีโรคหอบหืด/หัวใจ ให้เลี่ยงการอยู่กลางแจ้งนานๆ นะคะ`,
-      provider: '🌤️ ดูแลตามสภาพอากาศ (0 วิ)',
-    };
-  }
-
-  if (/ดื่มน้ำ|กินยา|ยาประจำตัว/.test(m)) {
-    return {
-      reply: `มีมี่ช่วยเช็กเรื่องน้ำดื่มและการกินยาให้${who}นะคะ จิบน้ำสะอาดเรื่อยๆ ระหว่างวัน และกินยาตามเวลาที่หมอสั่ง ไม่ข้ามหรือเพิ่มยาเองนะคะ วันนี้กินยาครบมื้อหรือยังคะ`,
-      provider: '💧 ดูแลน้ำดื่ม/กินยา (0 วิ)',
-    };
-  }
-
-  if (/ผู้สูงอายุ|คนแก่/.test(m)) {
-    return {
-      reply: `มีมี่ช่วยดูแลผู้สูงอายุให้${who}นะคะ เน้นลุกนั่งช้าๆ ทางเดินสว่างไม่ลื่น ดื่มน้ำพอเหมาะ และคอยดูอาการเวียนหัวหรือความดันค่ะ วันนี้ท่านมีอาการตรงไหนที่ต้องระวังเป็นพิเศษไหมคะ`,
-      provider: '👴 ดูแลผู้สูงอายุ (0 วิ)',
-    };
-  }
-
-  if (/เด็กเล็ก|เด็ก/.test(m)) {
-    return {
-      reply: `มีมี่ช่วยดูแลเด็กให้${who}นะคะ คอยสังเกตอุณหภูมิร่างกาย การกินน้ำ การเล่น และความร่าเริงค่ะ ถ้าเด็กไข้สูง ซึม กินไม่ได้ หรือหายใจหอบ ให้รีบพาไปพบแพทย์ทันทีนะคะ`,
-      provider: '👶 ดูแลเด็ก (0 วิ)',
-    };
-  }
-
-  if (/ความจำ|อารมณ์|เครียด|นอนไม่หลับ/.test(m)) {
-    return {
-      reply: `มีมี่อยู่ข้างๆ ${who}เสมอนะคะ ลองหายใจเข้าลึกๆ ช้าๆ ผ่อนคลายร่างกาย และเล่าเรื่องที่กังวลให้มีมี่ฟังได้นะคะ วันนี้นอนหลับพักผ่อนกี่ชั่วโมงคะ`,
-      provider: '🧠 ดูแลใจ/ความจำ (0 วิ)',
-    };
-  }
-
-  if (/คำแนะนำเชิงรุก|แนะนำเชิงรุก|ดูแลเชิงรุก|ขอคำแนะนำ/.test(m)) {
-    return {
-      reply: `มีมี่พร้อมดูแลเชิงรุกให้${who}แล้วนะคะ ตอนนี้มีมี่ขอเช็ก 3 เรื่องสำคัญค่ะ: 1) วันนี้ดื่มน้ำสะอาดครบ 6-8 แก้วหรือยังคะ 2) นอนหลับพักผ่อนเพียงพอไหมคะ 3) มีอาการปวดเมื่อย เวียนหัว หรือความดันขึ้นไหมคะ ตอบข้อไหนก่อนก็ได้เลยค่ะ`,
-      provider: '⚡ มีมี่แนะนำเชิงรุก',
-    };
-  }
-
-  if (/ตัวร้อน|มีไข้|ไข้|ไอ|เจ็บคอ/.test(m)) {
-    return {
-      reply: `มีมี่รับทราบนะคะ ${who}มีตัวร้อนหรือเจ็บคอใช่ไหมคะ ลองวัดไข้ดูนะคะ ดื่มน้ำอุ่นหรือน้ำเปล่าบ่อยๆ พักผ่อนเยอะๆ ค่ะ ถ้าตัวร้อนจัด หายใจหอบ หรือซึมลง ให้รีบเช็ดตัวลดไข้และพบแพทย์นะคะ`,
-      provider: '⚡ มีมี่ดูแลไว (0 วิ)',
-    };
-  }
-
-  if (/ปวดหัว|เวียนหัว|มึนหัว|คลื่นไส้/.test(m)) {
-    return {
-      reply: `มีมี่อยู่ตรงนี้แล้วนะคะ ${who}ลองนั่งพักเงียบๆ หลับตาสักครู่ ค่อยๆ ลุกขึ้นช้าๆ นะคะ ปวดหรือเวียนหัวนานหรือยังคะ ถ้าตามัว แขนขาอ่อนแรง หรืออาเจียนไม่หยุด ให้รีบกดปุ่ม SOS หรือไปพบหมอทันทีนะคะ`,
-      provider: '⚡ มีมี่ดูแลไว (0 วิ)',
+      reply: `มีมี่ห่วง${who}มากนะคะ อาการแบบนี้ต้องระวังมากค่ะ ให้นั่งหรือนอนพักนิ่งๆ ห้ามฝืนเดินนะคะ ถ้าหายใจลำบากหรืออาการหนัก ให้รีบกดปุ่ม SOS หรือไปโรงพยาบาลทันทีเลยนะคะ`,
+      provider: '🚨 มีมี่เตือนฉุกเฉิน',
     };
   }
 
   return null;
-}
-
-function getFriendlyFallback(rawMsg: string, who: string): { reply: string; provider: string } {
-  const m = rawMsg.replace(/\s+/g, ' ').trim();
-  if (/^[1-3]$/.test(m)) {
-    return {
-      reply: `มีมี่รับทราบข้อ ${m} ของ${who}แล้วนะคะ ตอนนี้มีอาการไม่สบายตรงไหนหรืออยากให้มีมี่ช่วยดูแลเรื่องอะไรเพิ่มไหมคะ`,
-      provider: '⚡ มีมี่ตอบไวทันใจ',
-    };
-  }
-  return {
-    reply: `มีมี่รับฟัง${who}อยู่นะคะ เรื่อง "${m}" อย่าลืมพักผ่อนและดูแลสุขภาพด้วยนะคะ ตอนนี้มีอาการไม่สบายหรืออยากให้มีมี่ช่วยดูเรื่องไหนไหมคะ ถ้ามีอาการฉุกเฉินให้รีบกดปุ่ม SOS ทันทีเลยนะคะ`,
-    provider: '⚡ มีมี่ตอบไวทันใจ',
-  };
 }
 
 function sanitizeReply(raw: string): string {
@@ -155,19 +33,28 @@ function sanitizeReply(raw: string): string {
   if (!txt) return '';
   if (/here's a thinking process/i.test(txt) || /^\s*\d+\.\s*\*\*analyze user input/i.test(txt)) return '';
   const thaiChars = (txt.match(/[\u0E00-\u0E7F]/g) || []).length;
-  if (thaiChars < 6) return '';
+  if (thaiChars < 4) return '';
   return txt;
+}
+
+async function appendTrainingSample(sample: Record<string, unknown>) {
+  try {
+    const dataDir = path.join(process.cwd(), 'data', 'glife-ai-training');
+    await fs.mkdir(dataDir, { recursive: true });
+    const filePath = path.join(dataDir, 'mimi_conversations.jsonl');
+    await fs.appendFile(filePath, `${JSON.stringify(sample)}\n`, 'utf8');
+  } catch {}
 }
 
 async function runBrain(sys: string, msg: string, who: string, img?: string, hist: Turn[] = []) {
   if (!img) {
-    const instant = getInstantCareReply(msg, who);
-    if (instant) return instant;
+    const emergency = getEmergencyOnlyReply(msg, who);
+    if (emergency) return emergency;
   }
 
   const rKey = (process.env.OPENROUTER_API_KEY || '').trim();
-  const ctx = hist.slice(-2).map((h) => `${h.sender === 'user' ? 'ผู้ใช้งาน' : 'มีมี่'}: ${h.text || ''}`).join('\n');
-  const prompt = ctx ? `${sys}\nก่อนหน้า:\n${ctx}\nล่าสุด:\n${msg}` : `${sys}\nล่าสุด:\n${msg}`;
+  const ctx = hist.slice(-4).map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${h.text || ''}`).join('\n');
+  const prompt = ctx ? `${sys}\nบทสนทนาล่าสุด:\n${ctx}\n${who}ถามหรือเล่าว่า:\n${msg}` : `${sys}\n${who}ถามหรือเล่าว่า:\n${msg}`;
 
   if (rKey) {
     const candidateModels = img
@@ -178,14 +65,14 @@ async function runBrain(sys: string, msg: string, who: string, img?: string, his
       try {
         const userContent = img
           ? [
-              { type: 'text', text: `${sys}\n${msg || 'ช่วยดูภาพใบหน้า ผื่น อาการ หรือเครื่องวัดสุขภาพนี้ให้หน่อยนะคะ'}` },
+              { type: 'text', text: `${sys}\n${msg || 'ช่วยดูรูปนี้และตอบแบบเป็นกันเองหน่อยนะคะ'}` },
               { type: 'image_url', image_url: { url: img } },
             ]
           : prompt;
 
         const r = await fetch(OPENROUTER_ENDPOINT, {
           method: 'POST',
-          signal: AbortSignal.timeout(4500),
+          signal: AbortSignal.timeout(5000),
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${rKey}`,
@@ -197,8 +84,8 @@ async function runBrain(sys: string, msg: string, who: string, img?: string, his
             messages: img
               ? [{ role: 'user', content: userContent }]
               : [{ role: 'system', content: sys }, { role: 'user', content: prompt }],
-            temperature: 0.55,
-            max_tokens: 340,
+            temperature: 0.7,
+            max_tokens: 350,
           }),
         });
 
@@ -206,20 +93,16 @@ async function runBrain(sys: string, msg: string, who: string, img?: string, his
         const contentText = sanitizeReply(String(d?.choices?.[0]?.message?.content || ''));
 
         if (r.ok && contentText) {
-          return { reply: contentText, provider: img ? '📷 มีมี่ Vision AI' : '⚡ มีมี่ Fast AI' };
+          return { reply: contentText, provider: img ? '📷 มีมี่ Vision' : '💬 มีมี่คุยโต้ตอบ' };
         }
       } catch {}
     }
   }
 
-  if (img) {
-    return {
-      reply: `มีมี่ได้รับรูปของ${who}แล้วนะคะ ตอนนี้ช่วยบอกเพิ่มเติมได้ไหมคะว่าถ่ายจากจุดไหนหรือมีอาการตรงไหนที่กังวลเป็นพิเศษ ถ้าอาการรุนแรงหรือฉุกเฉินให้รีบกดปุ่ม SOS ทันทีเลยนะคะ`,
-      provider: '📷 มีมี่รับรูปแล้ว',
-    };
-  }
-
-  return getFriendlyFallback(msg, who);
+  return {
+    reply: `มีมี่ฟัง${who}อยู่นะคะ เรื่องนี้เป็นอย่างไรบ้างคะ เล่าให้มีมี่ฟังต่อได้เลยค่ะ`,
+    provider: '💬 มีมี่คุยโต้ตอบ',
+  };
 }
 
 export async function POST(req: NextRequest) {
@@ -229,15 +112,32 @@ export async function POST(req: NextRequest) {
     const who = formatHonorific(String(body.userName || body.name || 'คุณ'));
     const img = body.imageBase64 ? String(body.imageBase64) : undefined;
     const iot = body.iotReading ? String(body.iotReading).trim() : '';
-    const dept = body.department ? String(body.department).trim() : 'อายุรกรรมทั่วไป';
+    const dept = body.department ? String(body.department).trim() : 'ทั่วไป';
     const role = body.relationRole ? String(body.relationRole).trim() : 'friend';
+    const threadTitle = body.threadTitle ? String(body.threadTitle).trim() : 'มีมี่ • พี่ก้องมาแล้ว';
     const hist = Array.isArray(body.history) ? (body.history as Turn[]) : [];
 
-    const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพของ G-LIFE (แผนก: ${dept}, โหมด: ${role}, ผู้ใช้: ${who})
-ตอบสั้น กระชับ ไว ภาษาไทยง่ายๆ เหมาะกับผู้สูงอายุ เด็ก และกลุ่มเปราะบาง แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ ถามสั้นๆ 1 คำถามต่อครั้ง และเตือน SOS ทันทีหากมีอาการฉุกเฉิน`;
+    const sys = `คุณคือ "มีมี่" เพื่อนคู่คิดและผู้ช่วยดูแลของ G-LIFE (หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept}, คู่สนทนา: ${who})
+หลักการ:
+1. คุยโต้ตอบแบบธรรมชาติ เป็นกันเอง เหมือนเพื่อนคุยกัน ถามอะไรตอบตรงเรื่องนั้น ไม่ต้องยัดคำถามหลายข้อติดกัน
+2. ใช้ภาษาไทยล้วนที่อ่านง่าย ฟังแล้วสบายหู แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
+3. ถ้ามีรูปภาพให้ช่วยดูและเล่าสิ่งที่เห็นในรูปอย่างตรงไปตรงมา
+4. หากมีอาการฉุกเฉินรุนแรงให้เตือนให้รีบกดปุ่ม SOS หรือพบแพทย์ทันที`;
 
-    const fullMsg = iot ? `${msg} [ค่าสุขภาพ: ${iot}]` : msg;
+    const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
     const ai = await runBrain(sys, fullMsg, who, img, hist);
+
+    await appendTrainingSample({
+      timestamp: new Date().toISOString(),
+      threadTitle,
+      relationRole: role,
+      department: dept,
+      user: who,
+      hasImage: Boolean(img),
+      input: fullMsg,
+      output: ai.reply,
+      provider: ai.provider,
+    });
 
     try {
       await supabaseAdmin.from('glife_module_mimi_chats').insert({

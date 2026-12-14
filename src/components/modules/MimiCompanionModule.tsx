@@ -12,6 +12,29 @@ const QUICK = ['ปวดหัว / เวียนหัว', 'แน่นห
 const nowHM = () => new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
 
 export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogout }: Props) {
+  const frontInputRef = React.useRef<HTMLInputElement | null>(null);
+  const backInputRef = React.useRef<HTMLInputElement | null>(null);
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const anyScope = globalThis as Record<string, unknown>;
+    void anyScope;
+    const fileList = Array.from(files);
+    for (const file of fileList) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        if (!result) return;
+        window.dispatchEvent(
+          new CustomEvent('mimi:file-selected', {
+            detail: { name: file.name, type: file.type, size: file.size, dataUrl: result },
+          })
+        );
+      };
+      reader.readAsDataURL(file);
+    }
+    e.target.value = '';
+  };
   const [role, setRole] = useState(user.relationRole || 'friend');
   const [dept, setDept] = useState(DEPTS[0]);
   const [input, setInput] = useState('');
@@ -116,6 +139,34 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
     a.play().catch(() => { audioRef.current = null; fallbackTTS(); });
   };
 
+    const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [showThreadDrawer, setShowThreadDrawer] = useState(false);
+  const [activeThreadTitle, setActiveThreadTitle] = useState('มีมี่ • พี่ก้องมาแล้ว');
+  const pinnedThreads = [
+    'มีมี่ • พี่ก้องมาแล้ว',
+    'โดเรมีพี่มาแล้ว',
+    'สรุปสถานะโครงการ G-LIFE ล่าสุด',
+    'ดูแลสุขภาพประจำวัน',
+  ];
+
+    const speakMimiText = (textToSpeak: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(textToSpeak);
+      utter.lang = 'th-TH';
+      utter.rate = 1.0;
+      window.speechSynthesis.speak(utter);
+    } catch {}
+  };
+
+  const stopMimiSpeech = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
+  };
+
   const handleSend = async (customText?: string, iotPayload?: string) => {
     const txt = (customText ?? input).trim();
     const img = imgB64;
@@ -170,6 +221,8 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
               <button type="button" onClick={snapPhoto} className="px-3.5 py-1.5 rounded-full bg-emerald-600 text-white text-xs font-bold">ถ่ายภาพนี้</button>
               <button type="button" onClick={() => setFacing((f) => (f === 'user' ? 'environment' : 'user'))} className="px-3 py-1.5 rounded-full bg-indigo-950 text-indigo-200 text-xs font-bold">สลับกล้อง</button>
               <button type="button" onClick={() => snapRef.current?.click()} className="px-3 py-1.5 rounded-full bg-cyan-950 text-cyan-200 text-xs font-bold">ถ่ายรูปมือถือ</button>
+          <input ref={frontInputRef} type="file" accept="image/*" capture="user" className="hidden" onChange={handleFileChange} />
+          <input ref={backInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFileChange} />
               <button type="button" onClick={stopCam} className="px-3 py-1.5 rounded-full bg-slate-800 text-slate-300 text-xs font-bold">ปิดกล้อง</button>
             </div>
           </div>
@@ -229,18 +282,6 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
           <button type="button" onClick={() => fileRef.current?.click()} className="px-3 py-1.5 rounded-full bg-slate-950 border border-slate-700 text-xs text-slate-300 font-semibold">เลือกรูป/เครื่องวัด</button>
           <button type="button" onClick={() => setIotOpen((v) => !v)} className={`px-3 py-1.5 rounded-full border text-xs font-semibold ${iotOpen ? 'bg-cyan-600 text-slate-950 border-cyan-400' : 'bg-slate-950 text-cyan-300 border-slate-700'}`}>IoT / ความดัน</button>
           <button type="button" onClick={() => handleSend('🎙️ ช่วยฟังเสียงไอและวิเคราะห์จังหวะลมหายใจให้หน่อยค่ะ ตอนนี้มีหายใจหอบหรือเจ็บหน้าอกไหมคะ')} className="px-3 py-1.5 rounded-full bg-purple-950/80 border border-purple-500/40 text-xs text-purple-200 font-semibold">🎙️ เสียงไอ/ลมหายใจ</button>
-          <button type="button" onClick={async () => {
-            try {
-              const r = await fetch('/api/weather');
-              const w = await r.json();
-              const temp = w?.temp ?? '29';
-              const hum = w?.humidity ?? '65';
-              const pm25 = w?.pm25 ?? '28';
-              handleSend(`🌤️ สภาพอากาศรอบตัวตอนนี้: อุณหภูมิ ${temp}°C ความชื้น ${hum}% ฝุ่น PM2.5 อยู่ที่ ${pm25} µg/m³ ช่วยแนะนำการดูแลสุขภาพสำหรับผู้สูงอายุ เด็ก และกลุ่มเปราะบางหน่อยค่ะ`);
-            } catch {
-              handleSend('🌤️ ช่วยเช็กสภาพอากาศและฝุ่น PM2.5 รอบตัวให้หน่อยค่ะ แนะนำการดูแลผู้สูงอายุและเด็กด้วยนะคะ');
-            }
-          }} className="px-3 py-1.5 rounded-full bg-sky-950/80 border border-sky-500/40 text-xs text-sky-200 font-semibold">🌤️ อากาศ/PM2.5</button>
           <button type="button" onClick={() => handleSend('💧 เช็กการดื่มน้ำและกินยาประจำวันหน่อยค่ะ วันนี้ดื่มน้ำครบหรือยังคะ')} className="px-3 py-1.5 rounded-full bg-teal-950/80 border border-teal-500/40 text-xs text-teal-200 font-semibold">💧 น้ำดื่ม/กินยา</button>
           <button type="button" onClick={() => handleSend('👴 ขอคำแนะนำดูแลผู้สูงอายุวันนี้หน่อยค่ะ ทั้งเรื่องเดินทรงตัว ความดัน และการพักผ่อน')} className="px-3 py-1.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-xs text-amber-200 font-semibold">👴 ดูแลผู้สูงอายุ</button>
           <button type="button" onClick={() => handleSend('👶 ขอคำแนะนำดูแลเด็กเล็กวันนี้หน่อยค่ะ เรื่องไข้ การกิน การนอน และอาการผิดปกติ')} className="px-3 py-1.5 rounded-full bg-pink-950/80 border border-pink-500/40 text-xs text-pink-200 font-semibold">👶 ดูแลเด็กเล็ก</button>
