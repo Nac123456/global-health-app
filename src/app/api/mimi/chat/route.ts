@@ -25,6 +25,12 @@ type StoredRow = {
   created_at?: string | null;
 };
 
+type SpecialistOutput = {
+  roleName: string;
+  model: string;
+  text: string;
+};
+
 const OPENROUTER_ENDPOINT = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
 
 function formatHonorific(rawName: string): string {
@@ -40,7 +46,7 @@ function getEmergencyOnlyReply(rawMsg: string, who: string): { reply: string; pr
   if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก/.test(m)) {
     return {
       reply: `มีมี่ห่วง${who}มากนะคะ อาการแบบนี้ต้องระวังมากค่ะ ให้นั่งหรือนอนพักนิ่งๆ ห้ามฝืนเดินนะคะ ถ้าหายใจลำบากหรืออาการหนัก ให้รีบกดปุ่ม SOS หรือไปโรงพยาบาลทันทีเลยนะคะ`,
-      provider: '🚨 มีมี่เตือนฉุกเฉิน',
+      provider: '🚨 มีมี่ • สายเตือนฉุกเฉิน',
     };
   }
 
@@ -54,6 +60,21 @@ function sanitizeReply(raw: string): string {
   const thaiChars = (txt.match(/[\u0E00-\u0E7F]/g) || []).length;
   if (thaiChars < 4) return '';
   return txt;
+}
+
+
+
+function buildGentleCarePivotNote(rawMsg: string, relationRole?: string): string {
+  const m = rawMsg.trim();
+  if (!m) return '';
+  const roleHint = relationRole ? ` (โทนความห่วงใยแบบ: ${relationRole})` : '';
+  return `กติกาการคุยและตบเข้าเรื่องการดูแลแบบเนียนๆ${roleHint}: เมื่อผู้ใช้งานหรือผู้ป่วยชวนคุยเรื่องนอกเหนือจากสุขภาพหรือการรักษา ให้พูดคุยรับเรื่องทั่วไปตามธรรมชาติก่อน ห้ามตัดบทหรือทำให้ตกใจ จากนั้นค่อยๆ เชื่อมโยงเข้าสู่การดูแลรักษา พักผ่อน สังเกตอาการ หรือการปฏิบัติตามแผนดูแลอย่างนุ่มนวล เป็นธรรมชาติ เหมือนเพื่อน พ่อแม่ ลูก พี่น้อง หรือคนรักที่คอยห่วงใย โดยไม่ยัดคำแนะนำยาวหรือฟันธงแทนแพทย์`;
+}
+
+function buildCannabisContextNote(rawMsg: string): string {
+  const m = rawMsg.trim();
+  if (!/กัญชา|cbd|thc|ช่อดอก|สารสกัด|น้ำมันกัญชา|เมานิดๆ|ง่วงจากกัญชา/.test(m)) return '';
+  return 'หมายเหตุด้านการกำกับดูแลและความปลอดภัย: ให้ข้อมูลเชิงวิชาการและแนวปฏิบัติที่สอดคล้องกับกฎหมายและข้อกำหนด เตือนเรื่องความเสี่ยงต่อการขับขี่/เครื่องจักร กลุ่มเปราะบาง และอาการไม่พึงประสงค์ โดยไม่แนะนำการใช้เกินขนาดหรือวินิจฉัยโรคแทนแพทย์';
 }
 
 function buildProfileSummary(profile?: UserHealthProfile, fallbackContext = ''): string {
@@ -121,13 +142,13 @@ async function fetchUserHistoryFromDb(targetUserId: string): Promise<Turn[]> {
         const prov = row.ai_provider || undefined;
         if (row.encrypted_user_message) {
           try {
-            const plainUser = decryptFromVault(row.encrypted_user_message, process.env.GLIFE_VAULT_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || 'glife-vault-default-key');
+            const plainUser = decryptFromVault(row.encrypted_user_message);
             if (plainUser) turns.push({ sender: 'user', text: plainUser, createdAt: ts, provider: prov });
           } catch {}
         }
         if (row.encrypted_ai_reply) {
           try {
-            const plainAi = decryptFromVault(row.encrypted_ai_reply, process.env.GLIFE_VAULT_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || 'glife-vault-default-key');
+            const plainAi = decryptFromVault(row.encrypted_ai_reply);
             if (plainAi) turns.push({ sender: 'mimi', text: plainAi, createdAt: ts, provider: prov });
           } catch {}
         }
@@ -137,13 +158,59 @@ async function fetchUserHistoryFromDb(targetUserId: string): Promise<Turn[]> {
   return turns;
 }
 
-async function runBrain(
+async function callSingleSpecialist(
+  rKey: string,
+  model: string,
+  roleName: string,
+  systemPrompt: string,
+  userPrompt: string,
+  img?: string,
+  maxTokens = 380
+): Promise<SpecialistOutput | null> {
+  try {
+    const userContent = img
+      ? [
+          { type: 'text', text: `${systemPrompt}\n${userPrompt}` },
+          { type: 'image_url', image_url: { url: img } },
+        ]
+      : userPrompt;
+
+    const r = await fetch(OPENROUTER_ENDPOINT, {
+      method: 'POST',
+      signal: AbortSignal.timeout(5500),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${rKey}`,
+        'HTTP-Referer': 'https://global-health-app-seven.vercel.app',
+        'X-Title': 'G-LIFE Global Care',
+      },
+      body: JSON.stringify({
+        model,
+        messages: img
+          ? [{ role: 'user', content: userContent }]
+          : [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
+        temperature: 0.65,
+        max_tokens: maxTokens,
+      }),
+    });
+
+    const d = await r.json().catch(() => ({}));
+    const cleaned = sanitizeReply(String(d?.choices?.[0]?.message?.content || ''));
+    if (r.ok && cleaned) {
+      return { roleName, model, text: cleaned };
+    }
+  } catch {}
+  return null;
+}
+
+async function runMultiAgentBrain(
   sys: string,
   msg: string,
   who: string,
   img?: string,
   hist: Turn[] = [],
-  profileSummary = ''
+  profileSummary = '',
+  isReviewRequest = false
 ) {
   if (!img) {
     const emergency = getEmergencyOnlyReply(msg, who);
@@ -153,65 +220,68 @@ async function runBrain(
   const rKey = (process.env.OPENROUTER_API_KEY || '').trim();
   const ctx = hist.slice(-8).map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${h.text || ''}`).join('\n');
   const contextBlock = profileSummary ? `\nประวัติและบริบทเฉพาะของ${who}: ${profileSummary}` : '';
-  const prompt = [
-    sys,
+  const basePrompt = [
     contextBlock,
-    ctx ? `ประวัติและบทสนทนาของ${who}:\n${ctx}` : '',
+    ctx ? `บทสนทนาและประวัติของ${who}:\n${ctx}` : '',
     `${who}ถามหรือสั่งการ:\n${msg}`,
   ]
     .filter(Boolean)
     .join('\n');
 
   if (rKey) {
-    const candidateModels = img
-      ? ['google/gemma-3-27b-it:free', 'openrouter/free']
-      : ['openrouter/free', 'google/gemma-3-27b-it:free'];
+    const tasks: Array<Promise<SpecialistOutput | null>> = [];
 
-    for (const mdl of candidateModels) {
-      try {
-        const imageGuidance = img
-          ? `\nหากมีรูปภาพ ให้ดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารหรือสิ่งรอบตัว ให้เชื่อมโยงกับประวัติและข้อควรระวังของ${who} บอกสิ่งที่ควรทำ สิ่งที่ควรเลี่ยง และปริมาณหรือระดับที่เหมาะสมแบบกะประมาณ โดยย้ำว่าเป็นแนวทางดูแลเบื้องต้นที่ควรปรับตามคำแนะนำแพทย์`
-          : '';
+    // AI ตัวที่ 1: สายดูแลหลักและบริบทเฉพาะบุคคล
+    tasks.push(
+      callSingleSpecialist(
+        rKey,
+        img ? 'google/gemma-3-27b-it:free' : 'openrouter/free',
+        'สายดูแลรายบุคคล',
+        `${sys}\nทำหน้าที่เป็น AI สายดูแลหลัก ตอบตรงประเด็น อ่อนโยน ผูกกับประวัติและบริบทของ${who}`,
+        img
+          ? `${basePrompt}\nหากมีรูปภาพ ให้ดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่พอกินได้ สิ่งที่ควรลด/เลี่ยง และปริมาณกะประมาณคร่าวๆ ตามบริบทสุขภาพ`
+          : basePrompt,
+        img,
+        420
+      )
+    );
 
-        const userContent = img
-          ? [
-              {
-                type: 'text',
-                text: `${sys}${contextBlock}${imageGuidance}\n${msg || 'ช่วยดูรูปนี้และให้คำแนะนำแบบเป็นกันเองหน่อยนะคะ'}`,
-              },
-              { type: 'image_url', image_url: { url: img } },
-            ]
-          : prompt;
+    // AI ตัวที่ 2: สายตรวจสอบความรอบคอบ การกิน การออกกำลังกาย และสภาพแวดล้อม (เรียกเมื่อเป็นเคสดูแล/ประเมินรายคน/มีบริบท)
+    if (isReviewRequest || Boolean(profileSummary) || /กิน|อาหาร|ออกกำลังกาย|อากาศ|ฝุ่น|ร้อน|โรค|รักษา/.test(msg)) {
+      tasks.push(
+        callSingleSpecialist(
+          rKey,
+          'google/gemma-3-27b-it:free',
+          'สายวางแผนดูแลและสิ่งแวดล้อม',
+          `คุณคือผู้ช่วยตรวจสอบความรอบคอบด้านสุขภาพของ G-LIFE ช่วยเสริมจุดสำคัญสั้นๆ เฉพาะเรื่องการกิน การออกกำลังกาย สภาพอากาศ/สิ่งแวดล้อม หรือข้อควรระวังที่เข้ากับบริบทของ${who} โดยไม่วินิจฉัยโรคแทนแพทย์และไม่ซ้ำกับคำตอบหลัก`,
+          basePrompt,
+          undefined,
+          280
+        )
+      );
+    }
 
-        const r = await fetch(OPENROUTER_ENDPOINT, {
-          method: 'POST',
-          signal: AbortSignal.timeout(6000),
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${rKey}`,
-            'HTTP-Referer': 'https://global-health-app-seven.vercel.app',
-            'X-Title': 'G-LIFE Global Care',
-          },
-          body: JSON.stringify({
-            model: mdl,
-            messages: img
-              ? [{ role: 'user', content: userContent }]
-              : [{ role: 'system', content: sys }, { role: 'user', content: prompt }],
-            temperature: 0.65,
-            max_tokens: 520,
-          }),
-        });
+    const results = (await Promise.all(tasks)).filter((x): x is SpecialistOutput => Boolean(x?.text));
 
-        const d = await r.json().catch(() => ({}));
-        const contentText = sanitizeReply(String(d?.choices?.[0]?.message?.content || ''));
+    if (results.length === 1) {
+      return {
+        reply: results[0].text,
+        provider: img ? '🩺 มีมี่ • ทีม AI ดูภาพและดูแล' : '🩺 มีมี่ • ทีม AI ดูแลรายบุคคล',
+      };
+    }
 
-        if (r.ok && contentText) {
-          return {
-            reply: contentText,
-            provider: img ? '🩺 มีมี่ Vision ดูแลรายบุคคล' : '🩺 มีมี่ดูแลรายบุคคล',
-          };
-        }
-      } catch {}
+    if (results.length > 1) {
+      const primary = results[0].text.trim();
+      const extra = results[1].text.trim();
+      const merged =
+        extra && !primary.includes(extra.slice(0, 24))
+          ? `${primary}\n\n**จุดเสริมจากทีมดูแล:**\n${extra}`
+          : primary;
+
+      return {
+        reply: merged,
+        provider: `🤝 มีมี่ • ผสาน ${results.length} AI ช่วยตอบ`,
+      };
     }
   }
 
@@ -252,7 +322,9 @@ export async function POST(req: NextRequest) {
     const profile = body.healthProfile && typeof body.healthProfile === 'object'
       ? (body.healthProfile as UserHealthProfile)
       : undefined;
-    const profileSummary = buildProfileSummary(profile, healthContext);
+    const cannabisSafetyNote = buildCannabisContextNote(String(body.message || ''));
+    const gentlePivotNote = buildGentleCarePivotNote(String(body.message || ''), String(body.relationRole || body.role || ''));
+    const profileSummary = buildProfileSummary(profile, [healthContext, cannabisSafetyNote, gentlePivotNote].filter(Boolean).join(' | '));
     const dept = body.department ? String(body.department).trim() : 'ทั่วไป';
     const role = body.relationRole ? String(body.relationRole).trim() : 'friend';
     const threadTitle = body.threadTitle ? String(body.threadTitle).trim() : 'มีมี่ • พี่ก้องมาแล้ว';
@@ -278,15 +350,14 @@ export async function POST(req: NextRequest) {
       String(body.message || '').trim() ||
       (isReviewRequest ? defaultReviewMsg : 'สวัสดีค่ะ');
 
-    const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและที่ปรึกษาการดูแลรายบุคคลของ G-LIFE (ผู้ใช้เป้าหมาย: ${lookupId || who}, ชื่อเรียก: ${who}, หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept})
+    const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและเพื่อนคู่คิดของ G-LIFE (ผู้ใช้เป้าหมาย: ${lookupId || who}, ชื่อเรียก: ${who}, หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept})
 หลักการ:
 1. คุยโต้ตอบแบบธรรมชาติ เป็นกันเอง แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
-2. เมื่อมีการเรียกดูข้อมูลหรือประเมินผู้ใช้รายบุคคล ให้สรุปจากประวัติและบริบทที่มีอย่างเป็นระบบทั้งเรื่อง: (1) สภาพรวมและจุดที่ต้องระวัง (2) สิ่งที่ควรแก้ไขหรือปรับเปลี่ยน (3) สิ่งที่ควรเพิ่มเติมเข้ามาดูแล และ (4) การกิน การออกกำลังกาย สภาพแวดล้อม และการติดตามต่อเนื่อง โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์ และไม่แต่งเติมข้อมูลที่ไม่มี
-3. หากมีรูปภาพ ให้ช่วยดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่พอกินได้ สิ่งที่ควรลด/เลี่ยง และปริมาณกะประมาณคร่าวๆ
-4. หากมีอาการฉุกเฉินรุนแรงให้เตือนให้รีบกดปุ่ม SOS หรือพบแพทย์ทันที`;
+2. ตอบตรงเรื่อง ไม่ยัดคำถามซ้ำๆ และผสานมุมมองการดูแลให้สอดคล้องกับประวัติของ${who} โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์
+3. หากมีอาการฉุกเฉินรุนแรงให้เตือนให้รีบกดปุ่ม SOS หรือพบแพทย์ทันที`;
 
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
-    const ai = await runBrain(sys, fullMsg, who, img, combinedHistory, profileSummary);
+    const ai = await runMultiAgentBrain(sys, fullMsg, who, img, combinedHistory, profileSummary, isReviewRequest);
 
     await appendTrainingSample({
       timestamp: new Date().toISOString(),
