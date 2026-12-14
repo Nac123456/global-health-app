@@ -33,9 +33,17 @@ type SpecialistOutput = {
 
 const OPENROUTER_ENDPOINT = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
 
+function stripUuid(raw: string): string {
+  return String(raw || '')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '')
+    .replace(/\b[0-9a-f]{16,}\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function formatHonorific(rawName: string): string {
-  const n = rawName.replace(/\s+/g, ' ').trim();
-  if (!n || n === 'คุณ') return 'คุณ';
+  const n = stripUuid(rawName);
+  if (!n || n === 'คุณ') return 'คุณพี่ก้อง';
   return n.startsWith('คุณ') || n.startsWith('พี่') ? n : `คุณ${n}`;
 }
 
@@ -53,16 +61,66 @@ function getEmergencyOnlyReply(rawMsg: string, who: string): { reply: string; pr
   return null;
 }
 
+function buildTargetedSymptomFallback(rawMsg: string, who: string, dept: string): { reply: string; provider: string } {
+  const clean = stripUuid(rawMsg);
+  const shortTopic = clean.slice(0, 40) || 'อาการที่บอกมา';
+
+  if (/ปวดคอ|ต้นคอ|บ่า|ไหล่|คอเคล็ด|คอแข็ง/.test(clean)) {
+    return {
+      reply: `มีมี่รับทราบว่า${who}กำลังปวดคอ (${shortTopic}) นะคะ ลองขยับคอช้าๆ และประคบอุ่นเบาๆ บริเวณต้นคอหรือบ่าดูก่อนนะคะ ถ้าปวดมากให้พักการก้มหน้าหรือนั่งจอนานๆ ค่ะ\n\nขอซักอาการเพิ่มหน่อยนะคะ:\n1. ปวดตรงกลางต้นคอ หรือร้าวไปที่บ่า ไหล่ หรือแขนข้างไหนไหมคะ\n2. เริ่มปวดเมื่อไหร่ และมีอาการชา แขนอ่อนแรง หรือมึนหัวร่วมด้วยไหมคะ`,
+      provider: `🩺 มีมี่ • ซักอาการ (${dept})`,
+    };
+  }
+
+  if (/ปวดหัว|ปวดศีรษะ|เวียนหัว|มึนหัว|บ้านหมุน|ไมเกรน/.test(clean)) {
+    return {
+      reply: `มีมี่รับทราบว่า${who}มีอาการทางศีรษะหรือเวียนหัว (${shortTopic}) นะคะ แนะนำให้นั่งหรือนอนพักในที่อากาศถ่ายเท ดื่มน้ำเปล่าจิบเรื่อยๆ และหลีกเลี่ยงแสงจ้าหรือการลุกขึ้นเร็วๆ ค่ะ\n\nขอซักอาการเพิ่มหน่อยนะคะ:\n1. ปวดตื้อๆ ทั้งหัว ปวดข้างเดียว หรือรู้สึกบ้านหมุนตอนขยับตัวคะ\n2. เริ่มมีอาการมานานแค่ไหน และมีคลื่นไส้ อาเจียน หรือตามัวร่วมด้วยไหมคะ`,
+      provider: `🩺 มีมี่ • ซักอาการ (${dept})`,
+    };
+  }
+
+  if (/มีไข้|ตัวร้อน|ไอ|เจ็บคอ|คัดจมูก|น้ำมูก/.test(clean)) {
+    return {
+      reply: `มีมี่รับทราบว่า${who}มีอาการ "${shortTopic}" นะคะ ลองวัดอุณหภูมิร่างกายดูนะคะ แนะนำให้จิบน้ำอุ่นบ่อยๆ พักผ่อนให้เพียงพอ และเลี่ยงน้ำเย็นจัดหรือของทอดของมันช่วงนี้ค่ะ\n\nขอซักอาการเพิ่มหน่อยนะคะ:\n1. มีไข้หรือตัวร้อนกี่องศาแล้วคะ และเจ็บคอหรือไอแห้ง/ไอมีเสมหะมากกว่ากันคะ\n2. เริ่มเป็นมากี่วันแล้ว และมีอาการหายใจหอบหรือเหนื่อยง่ายไหมคะ`,
+      provider: `🩺 มีมี่ • ซักอาการ (${dept})`,
+    };
+  }
+
+  if (/ปวดท้อง|จุกเสียด|แน่นท้อง|คลื่นไส้|อาเจียน|ท้องเสีย|ถ่ายเหลว/.test(clean)) {
+    return {
+      reply: `มีมี่รับทราบว่า${who}มีอาการทางท้องหรือระบบย่อยอาหาร (${shortTopic}) นะคะ ช่วงนี้ให้กินอาหารอ่อน ย่อยง่าย และจิบน้ำหรือน้ำเกลือแร่ทีละน้อยๆ ค่ะ\n\nขอซักอาการเพิ่มหน่อยนะคะ:\n1. ปวดท้องตำแหน่งไหน (ลิ้นปี่ รอบสะดือ หรือด้านล่าง) และปวดบีบๆ หรือแสบท้องคะ\n2. เริ่มเป็นเมื่อไหร่ และมีคลื่นไส้ อาเจียน หรือถ่ายเหลวร่วมด้วยไหมคะ`,
+      provider: `🩺 มีมี่ • ซักอาการ (${dept})`,
+    };
+  }
+
+  if (/ปวดหลัง|ปวดเอว|ปวดเข่า|ปวดข้อ|ปวดเมื่อย|เคล็ด/.test(clean)) {
+    return {
+      reply: `มีมี่รับทราบว่า${who}มีอาการปวดเมื่อย "${shortTopic}" นะคะ ลองเปลี่ยนท่านั่งหรือท่านอนให้สบาย ไม่ฝืนยกของหนักหรือบิดตัวแรงๆ ค่ะ\n\nขอซักอาการเพิ่มหน่อยนะคะ:\n1. ปวดตรงจุดไหนเป็นพิเศษ และปวดตลอดเวลาหรือปวดเฉพาะตอนขยับ/ยืนเดินคะ\n2. เริ่มปวดมานานแค่ไหน และมีบวม แดง ร้อน หรือชาตามแนวปลายประสาทไหมคะ`,
+      provider: `🩺 มีมี่ • ซักอาการ (${dept})`,
+    };
+  }
+
+  if (/สวัสดี|ทัก|หวัดดี|มีมี่/.test(clean) && clean.length <= 18) {
+    return {
+      reply: `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้พร้อมดูแล${who}แล้วนะคะ วันนี้มีอาการไม่สบายตัวตรงไหน หรืออยากให้มีมี่ช่วยเช็กเรื่องสุขภาพด้านไหนก่อนดีคะ`,
+      provider: '💬 มีมี่คุยโต้ตอบ',
+    };
+  }
+
+  return {
+    reply: `มีมี่รับทราบเรื่อง "${shortTopic}" ของ${who}แล้วนะคะ ขอถามเพิ่มอีกนิดนะคะว่าอาการหรือเรื่องนี้เริ่มเป็นเมื่อไหร่ และมีอาการอื่นร่วมด้วยไหมคะ เล่าให้มีมี่ฟังได้เลยค่ะ`,
+    provider: `💬 มีมี่คุยโต้ตอบ (${dept})`,
+  };
+}
+
 function sanitizeReply(raw: string): string {
-  const txt = (raw || '').trim();
+  const txt = stripUuid(raw || '');
   if (!txt) return '';
   if (/here's a thinking process/i.test(txt) || /^\s*\d+\.\s*\*\*analyze user input/i.test(txt)) return '';
   const thaiChars = (txt.match(/[\u0E00-\u0E7F]/g) || []).length;
   if (thaiChars < 4) return '';
   return txt;
 }
-
-
 
 function buildGentleCarePivotNote(rawMsg: string, relationRole?: string): string {
   const m = rawMsg.trim();
@@ -177,7 +235,7 @@ async function callSingleSpecialist(
 
     const r = await fetch(OPENROUTER_ENDPOINT, {
       method: 'POST',
-      signal: AbortSignal.timeout(5500),
+      signal: AbortSignal.timeout(8000),
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${rKey}`,
@@ -207,6 +265,7 @@ async function runMultiAgentBrain(
   sys: string,
   msg: string,
   who: string,
+  dept: string,
   img?: string,
   hist: Turn[] = [],
   profileSummary = '',
@@ -231,7 +290,6 @@ async function runMultiAgentBrain(
   if (rKey) {
     const tasks: Array<Promise<SpecialistOutput | null>> = [];
 
-    // AI ตัวที่ 1: สายดูแลหลักและบริบทเฉพาะบุคคล
     tasks.push(
       callSingleSpecialist(
         rKey,
@@ -246,7 +304,6 @@ async function runMultiAgentBrain(
       )
     );
 
-    // AI ตัวที่ 2: สายตรวจสอบความรอบคอบ การกิน การออกกำลังกาย และสภาพแวดล้อม (เรียกเมื่อเป็นเคสดูแล/ประเมินรายคน/มีบริบท)
     if (isReviewRequest || Boolean(profileSummary) || /กิน|อาหาร|ออกกำลังกาย|อากาศ|ฝุ่น|ร้อน|โรค|รักษา/.test(msg)) {
       tasks.push(
         callSingleSpecialist(
@@ -285,10 +342,7 @@ async function runMultiAgentBrain(
     }
   }
 
-  return {
-    reply: `มีมี่รับฟัง${who}อยู่นะคะ เรื่องนี้เป็นอย่างไรบ้างคะ เล่าให้มีมี่ฟังต่อได้เลยค่ะ`,
-    provider: '💬 มีมี่คุยโต้ตอบ',
-  };
+  return buildTargetedSymptomFallback(msg, who, dept);
 }
 
 export async function GET(req: NextRequest) {
@@ -315,7 +369,7 @@ export async function POST(req: NextRequest) {
     const targetUserId = body.targetUserId ? String(body.targetUserId).trim() : '';
     const userId = body.userId ? String(body.userId).trim() : null;
     const lookupId = targetUserId || userId || '';
-    const who = formatHonorific(String(body.userName || body.name || lookupId || 'คุณ'));
+    const who = formatHonorific(String(body.userName || body.name || 'คุณพี่ก้อง'));
     const img = body.imageBase64 ? String(body.imageBase64) : undefined;
     const iot = body.iotReading ? String(body.iotReading).trim() : '';
     const healthContext = body.healthContext ? String(body.healthContext).trim() : '';
@@ -357,7 +411,7 @@ export async function POST(req: NextRequest) {
 3. หากมีอาการฉุกเฉินรุนแรงให้เตือนให้รีบกดปุ่ม SOS หรือพบแพทย์ทันที`;
 
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
-    const ai = await runMultiAgentBrain(sys, fullMsg, who, img, combinedHistory, profileSummary, isReviewRequest);
+    const ai = await runMultiAgentBrain(sys, fullMsg, who, dept, img, combinedHistory, profileSummary, isReviewRequest);
 
     await appendTrainingSample({
       timestamp: new Date().toISOString(),
