@@ -167,6 +167,99 @@ export default function MimiCompanionModule({ user, tabs, onEditProfile, onLogou
     } catch {}
   };
 
+    const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [ratedMsgMap, setRatedMsgMap] = useState<Record<string, 'up' | 'down'>>({});
+
+  const copyMessageText = async (msgId: string, textToCopy: string) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+        setCopiedMsgId(msgId);
+        setTimeout(() => setCopiedMsgId((prev) => (prev === msgId ? null : prev)), 1500);
+      }
+    } catch {}
+  };
+
+  const shareMessageText = async (msgId: string, textToShare: string) => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: 'มีมี่ • G-LIFE',
+          text: textToShare,
+        });
+        return;
+      }
+    } catch {}
+    await copyMessageText(msgId, textToShare);
+  };
+
+  const rateMessageReply = (msgId: string, vote: 'up' | 'down') => {
+    setRatedMsgMap((prev) => ({ ...prev, [msgId]: vote }));
+  };
+
+    const renderMimiMessageActions = (msgId: string, replyText: string, retryPrompt?: string) => (
+    <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center gap-2 text-xs text-slate-300">
+      <button
+        type="button"
+        onClick={() => rateMessageReply(msgId, 'up')}
+        title="ถูกใจคำตอบนี้"
+        className={`px-2 py-1 rounded-lg border ${ratedMsgMap[msgId] === 'up' ? 'bg-emerald-900/70 border-emerald-400/50 text-emerald-200' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
+      >
+        👍
+      </button>
+      <button
+        type="button"
+        onClick={() => rateMessageReply(msgId, 'down')}
+        title="ปรับปรุงคำตอบนี้"
+        className={`px-2 py-1 rounded-lg border ${ratedMsgMap[msgId] === 'down' ? 'bg-rose-900/70 border-rose-400/50 text-rose-200' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
+      >
+        👎
+      </button>
+      {retryPrompt ? (
+        <button
+          type="button"
+          onClick={() => handleSend(retryPrompt)}
+          title="ตอบใหม่อีกครั้ง"
+          className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10"
+        >
+          🔄
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => shareMessageText(msgId, replyText)}
+        title="แชร์ข้อความ"
+        className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10"
+      >
+        🔗 แชร์
+      </button>
+      <button
+        type="button"
+        onClick={() => copyMessageText(msgId, replyText)}
+        title="คัดลอกข้อความ"
+        className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10"
+      >
+        {copiedMsgId === msgId ? '✅ คัดลอกแล้ว' : '📋 คัดลอก'}
+      </button>
+      <button
+        type="button"
+        onClick={() => speakMimiText(replyText)}
+        title="ฟังเสียงมีมี่"
+        className="px-2 py-1 rounded-lg bg-indigo-950/80 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-900/80"
+      >
+        🔊 ลำโพง
+      </button>
+      <button
+        type="button"
+        onClick={stopMimiSpeech}
+        title="หยุดเสียง"
+        className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10"
+      >
+        ⏹️
+      </button>
+    </div>
+  );
+
   const handleSend = async (customText?: string, iotPayload?: string) => {
     const txt = (customText ?? input).trim();
     const img = imgB64;
