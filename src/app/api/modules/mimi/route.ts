@@ -77,6 +77,42 @@ function findRecentSymptomFromHistory(hist: Turn[], currentClean: string): strin
   return userTurns[userTurns.length - 1] || '';
 }
 
+function buildFocusedPrompt(
+  rawMsg: string,
+  who: string,
+  dept: string,
+  hist: Turn[],
+  profileSummary: string
+): string {
+  const clean = stripUuid(rawMsg);
+  const recentSymptom = findRecentSymptomFromHistory(hist, clean);
+  const recentTurns = (hist || [])
+    .slice(-6)
+    .map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${stripUuid(String(h.text || ''))}`)
+    .filter(Boolean)
+    .join('\n');
+
+  const intentHint = /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(clean)
+    ? `ผู้ใช้อ้างอิงจากประเด็นก่อนหน้า (${recentSymptom || 'อาการที่กำลังคุย'}) และถามวิธีปฏิบัติตัว/ดูแลเบื้องต้น`
+    : /^(?:[0-9]|10)(?:\s*\/\s*10)?$/.test(clean)
+    ? `ผู้ใช้ตอบระดับความรุนแรงของอาการ (${recentSymptom || 'อาการล่าสุด'}) คือ ${clean}`
+    : /^(?:[0-9]+\s*(?:วัน|ชม\.|ชั่วโมง|นาที|สัปดาห์|เดือน)|เมื่อวาน|เมื่อเช้า|เมื่อคืน|วันนี้)$/i.test(clean)
+    ? `ผู้ใช้ตอบระยะเวลาของอาการ (${recentSymptom || 'อาการล่าสุด'}) คือ ${clean}`
+    : `ผู้ใช้สื่อสารเรื่อง: ${clean}`;
+
+  return [
+    `แผนกที่เลือก: ${dept}`,
+    recentSymptom ? `อาการ/บริบทล่าสุดที่กำลังติดตาม: ${recentSymptom}` : '',
+    `การแปลเจตนาคำถาม: ${intentHint}`,
+    profileSummary ? `บริบทสุขภาพเพิ่มเติม: ${profileSummary}` : '',
+    recentTurns ? `บริบทการสนทนาล่าสุด:\n${recentTurns}` : '',
+    `ข้อความล่าสุดจาก${who}: ${clean}`,
+    `คำสั่งตอบ: ตอบภาษาไทยให้ตรงประเด็น อ่อนโยน กระชับ และไม่ตอบซ้ำคำถามเดิม หากเป็นอาการให้ช่วยซักจุดสำคัญต่อและให้คำแนะนำเบื้องต้นที่ปลอดภัย`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 function buildTargetedSymptomFallback(
   rawMsg: string,
   who: string,
@@ -211,6 +247,15 @@ function sanitizeReply(raw: string): string {
   const thaiChars = (txt.match(/[\u0E00-\u0E7F]/g) || []).length;
   if (thaiChars < 4) return '';
   return txt;
+}
+
+function shouldSaveTrainingSample(inputText: string, replyText: string): boolean {
+  const cleanIn = stripUuid(inputText);
+  const cleanOut = stripUuid(replyText);
+  if (!cleanIn || !cleanOut) return false;
+  if (cleanOut.length < 18) return false;
+  if (/สัญญาณขัดข้องชั่วคราว/.test(cleanOut)) return false;
+  return true;
 }
 
 function buildGentleCarePivotNote(rawMsg: string, relationRole?: string): string {
@@ -368,15 +413,7 @@ async function runMultiAgentBrain(
   }
 
   const rKey = (process.env.OPENROUTER_API_KEY || '').trim();
-  const ctx = hist.slice(-8).map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${h.text || ''}`).join('\n');
-  const contextBlock = profileSummary ? `\nประวัติและบริบทเฉพาะของ${who}: ${profileSummary}` : '';
-  const basePrompt = [
-    contextBlock,
-    ctx ? `บทสนทนาและประวัติของ${who}:\n${ctx}` : '',
-    `${who}ถามหรือสั่งการ:\n${msg}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const focusedPrompt = buildFocusedPrompt(msg, who, dept, hist, profileSummary);
 
   if (rKey) {
     const tasks: Array<Promise<SpecialistOutput | null>> = [];
@@ -388,8 +425,8 @@ async function runMultiAgentBrain(
         'สายดูแลรายบุคคล',
         `${sys}\nทำหน้าที่เป็น AI สายดูแลหลัก ตอบตรงประเด็น อ่อนโยน ผูกกับประวัติและบริบทของ${who}`,
         img
-          ? `${basePrompt}\nหากมีรูปภาพ ให้ดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่พอกินได้ สิ่งที่ควรลด/เลี่ยง และปริมาณกะประมาณคร่าวๆ ตามบริบทสุขภาพ`
-          : basePrompt,
+          ? `${focusedPrompt}\nหากมีรูปภาพ ให้ดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่พอกินได้ สิ่งที่ควรลด/เลี่ยง และปริมาณกะประมาณคร่าวๆ ตามบริบทสุขภาพ`
+          : focusedPrompt,
         img,
         420
       )
@@ -402,7 +439,7 @@ async function runMultiAgentBrain(
           'google/gemma-3-27b-it:free',
           'สายวางแผนดูแลและสิ่งแวดล้อม',
           `คุณคือผู้ช่วยตรวจสอบความรอบคอบด้านสุขภาพของ G-LIFE ช่วยเสริมจุดสำคัญสั้นๆ เฉพาะเรื่องการกิน การออกกำลังกาย สภาพอากาศ/สิ่งแวดล้อม หรือข้อควรระวังที่เข้ากับบริบทของ${who} โดยไม่วินิจฉัยโรคแทนแพทย์และไม่ซ้ำกับคำตอบหลัก`,
-          basePrompt,
+          focusedPrompt,
           undefined,
           280
         )
@@ -504,21 +541,23 @@ export async function POST(req: NextRequest) {
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
     const ai = await runMultiAgentBrain(sys, fullMsg, who, dept, img, combinedHistory, profileSummary, isReviewRequest);
 
-    await appendTrainingSample({
-      timestamp: new Date().toISOString(),
-      action,
-      userId: lookupId || userId,
-      threadTitle,
-      relationRole: role,
-      department: dept,
-      user: who,
-      profileSummary,
-      historyCount: combinedHistory.length,
-      hasImage: Boolean(img),
-      input: fullMsg,
-      output: ai.reply,
-      provider: ai.provider,
-    });
+    if (shouldSaveTrainingSample(fullMsg, ai.reply)) {
+      await appendTrainingSample({
+        timestamp: new Date().toISOString(),
+        action,
+        userId: lookupId || userId,
+        threadTitle,
+        relationRole: role,
+        department: dept,
+        user: who,
+        profileSummary,
+        historyCount: combinedHistory.length,
+        hasImage: Boolean(img),
+        input: fullMsg,
+        output: ai.reply,
+        provider: ai.provider,
+      });
+    }
 
     try {
       await supabaseAdmin.from('glife_module_mimi_chats').insert({
