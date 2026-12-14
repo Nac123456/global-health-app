@@ -46,7 +46,14 @@ async function appendTrainingSample(sample: Record<string, unknown>) {
   } catch {}
 }
 
-async function runBrain(sys: string, msg: string, who: string, img?: string, hist: Turn[] = []) {
+async function runBrain(
+  sys: string,
+  msg: string,
+  who: string,
+  img?: string,
+  hist: Turn[] = [],
+  healthContext = ''
+) {
   if (!img) {
     const emergency = getEmergencyOnlyReply(msg, who);
     if (emergency) return emergency;
@@ -54,7 +61,15 @@ async function runBrain(sys: string, msg: string, who: string, img?: string, his
 
   const rKey = (process.env.OPENROUTER_API_KEY || '').trim();
   const ctx = hist.slice(-4).map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${h.text || ''}`).join('\n');
-  const prompt = ctx ? `${sys}\nบทสนทนาล่าสุด:\n${ctx}\n${who}ถามหรือเล่าว่า:\n${msg}` : `${sys}\n${who}ถามหรือเล่าว่า:\n${msg}`;
+  const contextBlock = healthContext ? `\nบริบทสุขภาพและข้อควรระวังของ${who}: ${healthContext}` : '';
+  const prompt = [
+    sys,
+    contextBlock,
+    ctx ? `บทสนทนาล่าสุด:\n${ctx}` : '',
+    `${who}ถามหรือเล่าว่า:\n${msg}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   if (rKey) {
     const candidateModels = img
@@ -63,16 +78,23 @@ async function runBrain(sys: string, msg: string, who: string, img?: string, his
 
     for (const mdl of candidateModels) {
       try {
+        const foodInstruction = img
+          ? `\nหากเป็นรูปอาหาร ให้ช่วยดูสิ่งที่เห็นในรูป และจัดคำตอบเป็น 3 ส่วนสั้นๆ อ่านง่าย:\n1) อะไรกินได้ / พอดี\n2) อะไรควรลดหรือเลี่ยง\n3) ปริมาณกะประมาณคร่าวๆ (เช่น ส้มประมาณ 2-3 กลีบ) โดยย้ำว่าเป็นแนวทางกะประมาณที่ควรปรับตามค่าสุขภาพจริงและคำแนะนำแพทย์`
+          : '';
+
         const userContent = img
           ? [
-              { type: 'text', text: `${sys}\n${msg || 'ช่วยดูรูปนี้และตอบแบบเป็นกันเองหน่อยนะคะ'}` },
+              {
+                type: 'text',
+                text: `${sys}${contextBlock}${foodInstruction}\n${msg || 'ช่วยดูรูปนี้และให้คำแนะนำแบบเป็นกันเองหน่อยนะคะ'}`,
+              },
               { type: 'image_url', image_url: { url: img } },
             ]
           : prompt;
 
         const r = await fetch(OPENROUTER_ENDPOINT, {
           method: 'POST',
-          signal: AbortSignal.timeout(5000),
+          signal: AbortSignal.timeout(5500),
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${rKey}`,
@@ -84,8 +106,8 @@ async function runBrain(sys: string, msg: string, who: string, img?: string, his
             messages: img
               ? [{ role: 'user', content: userContent }]
               : [{ role: 'system', content: sys }, { role: 'user', content: prompt }],
-            temperature: 0.7,
-            max_tokens: 350,
+            temperature: 0.65,
+            max_tokens: 420,
           }),
         });
 
@@ -93,7 +115,10 @@ async function runBrain(sys: string, msg: string, who: string, img?: string, his
         const contentText = sanitizeReply(String(d?.choices?.[0]?.message?.content || ''));
 
         if (r.ok && contentText) {
-          return { reply: contentText, provider: img ? '📷 มีมี่ Vision' : '💬 มีมี่คุยโต้ตอบ' };
+          return {
+            reply: contentText,
+            provider: img ? '🥗 มีมี่ Vision ดูแลอาหาร' : '💬 มีมี่คุยโต้ตอบ',
+          };
         }
       } catch {}
     }
@@ -112,6 +137,7 @@ export async function POST(req: NextRequest) {
     const who = formatHonorific(String(body.userName || body.name || 'คุณ'));
     const img = body.imageBase64 ? String(body.imageBase64) : undefined;
     const iot = body.iotReading ? String(body.iotReading).trim() : '';
+    const healthContext = body.healthContext ? String(body.healthContext).trim() : '';
     const dept = body.department ? String(body.department).trim() : 'ทั่วไป';
     const role = body.relationRole ? String(body.relationRole).trim() : 'friend';
     const threadTitle = body.threadTitle ? String(body.threadTitle).trim() : 'มีมี่ • พี่ก้องมาแล้ว';
@@ -121,11 +147,11 @@ export async function POST(req: NextRequest) {
 หลักการ:
 1. คุยโต้ตอบแบบธรรมชาติ เป็นกันเอง เหมือนเพื่อนคุยกัน ถามอะไรตอบตรงเรื่องนั้น ไม่ต้องยัดคำถามหลายข้อติดกัน
 2. ใช้ภาษาไทยล้วนที่อ่านง่าย ฟังแล้วสบายหู แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
-3. ถ้ามีรูปภาพให้ช่วยดูและเล่าสิ่งที่เห็นในรูปอย่างตรงไปตรงมา
+3. ถ้ามีรูปภาพให้ช่วยดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่กินได้ สิ่งที่ควรลด/เลี่ยง และปริมาณกะประมาณคร่าวๆ ตามบริบทสุขภาพ โดยไม่ฟันธงแทนแพทย์หรือชั่งน้ำหนักแม่นยำจากภาพ
 4. หากมีอาการฉุกเฉินรุนแรงให้เตือนให้รีบกดปุ่ม SOS หรือพบแพทย์ทันที`;
 
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
-    const ai = await runBrain(sys, fullMsg, who, img, hist);
+    const ai = await runBrain(sys, fullMsg, who, img, hist, healthContext);
 
     await appendTrainingSample({
       timestamp: new Date().toISOString(),
@@ -133,6 +159,7 @@ export async function POST(req: NextRequest) {
       relationRole: role,
       department: dept,
       user: who,
+      healthContext,
       hasImage: Boolean(img),
       input: fullMsg,
       output: ai.reply,
