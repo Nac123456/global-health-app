@@ -1,4 +1,4 @@
-﻿import crypto from 'crypto';
+import crypto from 'crypto';
 
 const MASTER_SECRET = (process.env.PII_ENCRYPTION_KEY || 'GLIFE_KONG_YASINEE_MASTER_KEY_32B!').padEnd(32, '0').slice(0, 32);
 
@@ -32,9 +32,10 @@ export function decryptAtRest(cipherPayload: string | null | undefined): string 
   }
 }
 
-export function decryptFromVault(cipherPayload: string, ownerPasscode: string): string | null {
+export function decryptFromVault(cipherPayload: string, ownerPasscode?: string): string | null {
+  const resolvedPasscode = String(ownerPasscode || process.env.GLIFE_VAULT_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || 'glife-vault-default-key');
   const validPass = (process.env.GLIFE_OWNER_PASSCODE || 'KONG-YASINEE-2026').trim();
-  if (ownerPasscode.trim() !== validPass) return null;
+  if (resolvedPasscode.trim() !== validPass) return null;
   return decryptAtRest(cipherPayload);
 }
 
