@@ -16,6 +16,16 @@ type UserHealthProfile = {
   medicationsNote?: string;
 };
 
+type MemberVoiceProfile = {
+  age?: number;
+  gender?: string;
+  identity?: string;
+  isElderly?: boolean;
+  isVulnerable?: boolean;
+  preferredVoiceTone?: string;
+  lastSeenAt?: string;
+};
+
 type StoredRow = {
   user_id?: string | null;
   relation_role?: string | null;
@@ -63,7 +73,7 @@ function normalizeTyposForTriage(raw: string): string {
 function isGreetingOrNameOnly(cleanText: string): boolean {
   const t = cleanText.trim();
   if (!t) return true;
-  return /^(สวัสดี|ทัก|หวัดดี|ดีจ้า|ดีค่ะ|มีมี่|มี่|โดเรมี่|โดเรมี|เปิดแอป|กลับมาแล้ว|วันนี้|สวัสดีค่ะ|หวัดดีค่ะ)(?:\s*(?:ค่ะ|คะ|นะ|จ้า|พี่ก้อง|มีมี่))?$/i.test(t);
+  return /^(สวัสดี|ทัก|หวัดดี|ดีจ้า|ดีค่ะ|มีมี่|มี่|โดเรมี่|โดเรมี|เปิดแอป|กลับมาแล้ว|วันนี้|สวัสดีค่ะ|หวัดดีค่ะ|หายไปเลย|คิดถึง|ทักนะ)(?:\s*(?:ค่ะ|คะ|นะ|จ้า|พี่ก้อง|มีมี่))?$/i.test(t);
 }
 
 function isContinuationOrNarrativePhrase(cleanText: string): boolean {
@@ -93,6 +103,108 @@ function extractCoreSymptomLabel(text: string): string {
   return '';
 }
 
+function buildVoiceToneGuidance(member?: MemberVoiceProfile): { voiceHint: string; voiceBadge: string } {
+  if (!member) {
+    return {
+      voiceHint: 'โทนเสียง: อ่อนโยน นุ่มนวล เป็นกันเอง พูดชัด ฟังสบาย ไม่รีบเร่ง',
+      voiceBadge: 'เสียงนุ่มนวลเป็นกันเอง',
+    };
+  }
+
+  const parts: string[] = [];
+  if (member.isElderly || (typeof member.age === 'number' && member.age >= 60)) {
+    parts.push('พูดจังหวะช้าลง ชัดเจน อบอุ่น ให้เกียรติ ไม่ใช้ศัพท์เทคนิคซับซ้อน');
+  } else if (typeof member.age === 'number' && member.age <= 22) {
+    parts.push('พูดคุยเป็นกันเอง สดใส ฟังง่าย ไม่เกร็ง');
+  }
+
+  if (member.isVulnerable) {
+    parts.push('เน้นความปลอบโยน ระมัดระวังเป็นพิเศษ และเช็กความปลอดภัยอย่างนุ่มนวล');
+  }
+
+  if (member.identity || member.gender) {
+    parts.push(`ปรับโทนความละมุนให้เข้ากับตัวตนผู้ใช้งาน (${[member.gender, member.identity].filter(Boolean).join(', ')})`);
+  }
+
+  if (member.preferredVoiceTone) {
+    parts.push(`โทนเสียงที่ชอบคุย: ${member.preferredVoiceTone}`);
+  }
+
+  return {
+    voiceHint: parts.length ? `โทนเสียงและสไตล์การพูด: ${parts.join(' | ')}` : 'โทนเสียง: อ่อนโยน นุ่มนวล เป็นกันเอง',
+    voiceBadge: member.preferredVoiceTone || (member.isElderly ? 'เสียงอบอุ่นชัดเจน' : 'เสียงละมุนตรงใจ'),
+  };
+}
+
+function detectAwayDays(member?: MemberVoiceProfile, hist: Turn[] = []): number {
+  if (member?.lastSeenAt) {
+    const ms = Date.now() - Date.parse(member.lastSeenAt);
+    if (Number.isFinite(ms) && ms > 0) return Math.floor(ms / (1000 * 60 * 60 * 24));
+  }
+  const lastTurn = [...(hist || [])].reverse().find((t) => t.createdAt);
+  if (lastTurn?.createdAt) {
+    const ms = Date.now() - Date.parse(lastTurn.createdAt);
+    if (Number.isFinite(ms) && ms > 0) return Math.floor(ms / (1000 * 60 * 60 * 24));
+  }
+  return 0;
+}
+
+function buildAbsenceGreetingReply(
+  who: string,
+  role: string,
+  prevContext: string,
+  awayDays: number
+): string {
+  const isLongAway = awayDays >= 2 || role === 'away_check';
+  const symptomFollowUp = prevContext
+    ? `แล้วอาการ "${prevContext}" ของวันก่อนดีขึ้นหรือยังคะ`
+    : 'วันนี้ร่างกายและอาการต่างๆ เป็นยังไงบ้างคะ';
+
+  if (isLongAway) {
+    if (/lover|partner|crush/i.test(role)) {
+      return `หายไปเลยนะเนี่ย คิดถึงนะ${who} วันนี้เป็นยังไงบ้างคะ กินข้าวหรือยัง พักผ่อนพอไหมคะ ${symptomFollowUp} มีตรงไหนให้มีมี่ช่วยดูแลเพิ่มไหมคะ`;
+    }
+    if (/parent|mom|dad/i.test(role)) {
+      return `หายหน้าไปหลายวันเลยนะ เป็นยังไงบ้างลูก กินข้าวครบไหม อากาศช่วงนี้ดูแลตัวเองด้วยนะ ${symptomFollowUp} มีไม่สบายตัวตรงไหนบอกได้เลยนะ`;
+    }
+    if (/child|kid/i.test(role)) {
+      return `หายไปเลยนะ${who} วันนี้เป็นไงบ้างคะ พักผ่อนพอไหมคะ อย่าลืมดูแลสุขภาพนะ ${symptomFollowUp} อยากให้มีมี่ช่วยเช็กค่าความดันหรืออาการด้านไหนก่อนดีคะ`;
+    }
+    if (/sibling/i.test(role)) {
+      return `หายไปเลยนะ ช่วงนี้เป็นไงบ้าง ทำงานหนักไปไหม อย่าหักโหมนะ ${symptomFollowUp} มีจุดไหนตึงๆ ปวดๆ หรือไม่สบายตัวไหมคะ`;
+    }
+    return `เฮ้ย หายไปเลยนะเนี่ย สบายดีไหม ช่วงนี้เป็นยังไงบ้าง พักผ่อนพอเปล่าคะ ${symptomFollowUp} วันนี้มีเรื่องไหนอยากให้มีมี่ช่วยดูแลไหมคะ`;
+  }
+
+  if (prevContext) {
+    return `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้แล้วนะคะ วันนี้เป็นยังไงบ้างคะ อาการ "${prevContext}" จากวันก่อนดีขึ้นหรือยังคะ หรือวันนี้มีจุดไหนให้มีมี่ช่วยดูแลเพิ่มไหมคะ`;
+  }
+
+  return `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้พร้อมดูแล${who}แล้วนะคะ วันนี้เป็นยังไงบ้างคะ พักผ่อนพอไหม มีอาการไม่สบายตัวตรงไหน หรืออยากให้มีมี่ช่วยเช็กสุขภาพด้านไหนวันนี้ดีคะ`;
+}
+
+function buildQuickReplies(prevContext: string, isGreeting: boolean): string[] {
+  if (isGreeting && prevContext) {
+    return [
+      `อาการ ${prevContext} ดีขึ้นแล้วค่ะ`,
+      `ยังมีอาการ ${prevContext} อยู่ค่ะ`,
+      'สบายดี วันนี้อยากคุยเรื่องทั่วไปก่อนค่ะ',
+    ];
+  }
+  if (isGreeting) {
+    return [
+      'สบายดี วันนี้อยากคุยทั่วไปค่ะ',
+      'มีอาการไม่สบายตัวค่ะ',
+      'อยากเช็กค่าความดัน/สุขภาพค่ะ',
+    ];
+  }
+  return [
+    'ดีขึ้นเล็กน้อยค่ะ',
+    'ยังมีอาการอยู่ค่ะ',
+    'ช่วยแนะนำวิธีดูแลต่อหน่อยค่ะ',
+  ];
+}
+
 function detectHumanMoodAndUrgency(cleanText: string): string {
   if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก|ทรุด/.test(cleanText)) {
     return 'ฉุกเฉิน/ต้องเฝ้าระวังใกล้ชิดและปลอบประโลมให้ตั้งสติ';
@@ -104,7 +216,7 @@ function detectHumanMoodAndUrgency(cleanText: string): string {
     return 'ต้องการคำแนะนำวิธีปฏิบัติตัวที่เข้าใจง่ายและปลอดภัย';
   }
   if (isGreetingOrNameOnly(cleanText)) {
-    return 'เปิดแอป/ทักทาย ต้องการความอบอุ่น เป็นกันเอง และเช็กอาการเก่าอย่างนุ่มนวลโดยไม่ยัดเยียด';
+    return 'เปิดแอป/ทักทาย ต้องการความอบอุ่น เป็นกันเอง เหมือนคนใกล้ชิด และถามอาการวันก่อนอย่างนุ่มนวล';
   }
   return 'คุยทั่วไป/เล่าอาการ ต้องการความเข้าใจ เป็นกันเอง และซักต่ออย่างนุ่มนวล';
 }
@@ -240,7 +352,9 @@ function buildFocusedPrompt(
   who: string,
   dept: string,
   hist: Turn[],
-  profileSummary: string
+  profileSummary: string,
+  voiceHint: string,
+  awayDays: number
 ): string {
   const rawClean = stripUuid(rawMsg);
   const normalizedClean = normalizeTyposForTriage(rawMsg);
@@ -253,7 +367,7 @@ function buildFocusedPrompt(
     .join('\n');
 
   const intentHint = isGreetingOrNameOnly(normalizedClean)
-    ? `ผู้ใช้เปิดแอปหรือทักทาย/เรียกชื่อ (${recentSymptom ? `มีอาการเก่าที่เคยคุยคือ: ${recentSymptom}` : 'ยังไม่มีอาการค้างใหม่'}) ควรทักทายรับวันใหม่และถามไถ่แบบนุ่มนวล`
+    ? `ผู้ใช้ทักทายหรือกลับมาคุย${awayDays > 0 ? ` (ห่างหายไปราว ${awayDays} วัน)` : ''} ${recentSymptom ? `โดยมีอาการวันก่อนคือ "${recentSymptom}" ควรทักทายอบอุ่นเป็นกันเองแล้วถามไถ่ว่าอาการวันก่อนดีขึ้นหรือยัง` : 'ควรทักทายอบอุ่นเป็นกันเองและถามไถ่เรื่องทั่วไป/สุขภาพอย่างนุ่มนวล'}`
     : /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(normalizedClean)
     ? `ผู้ใช้อ้างอิงจากประเด็นก่อนหน้า (${recentSymptom || 'อาการที่กำลังคุย'}) และถามวิธีปฏิบัติตัว/ดูแลเบื้องต้น`
     : /^(?:[0-9]|10)(?:\s*\/\s*10)?$/.test(normalizedClean)
@@ -264,8 +378,9 @@ function buildFocusedPrompt(
 
   return [
     `แผนกที่เลือก: ${dept}`,
+    voiceHint,
     `สภาพอารมณ์และความเร่งด่วนที่ AI ฝั่งเราจับได้: ${moodNote}`,
-    recentSymptom ? `อาการ/บริบทเก่าที่อาจต้องติดตาม: ${recentSymptom}` : '',
+    recentSymptom ? `อาการ/บริบทวันก่อนที่ควรติดตาม: ${recentSymptom}` : '',
     `ข้อความดิบที่พิมพ์: ${rawClean}`,
     `การแปลคำพิมพ์ผิด/เจตนาคำถาม: ${intentHint}`,
     profileSummary ? `บริบทผู้ป่วย/IoT/ประวัติ: ${profileSummary}` : '',
@@ -280,7 +395,9 @@ function buildTargetedSymptomFallback(
   rawMsg: string,
   who: string,
   dept: string,
-  hist: Turn[] = []
+  role: string,
+  hist: Turn[] = [],
+  awayDays = 0
 ): { reply: string; provider: string } {
   const clean = normalizeTyposForTriage(rawMsg);
   const prevContext = findRecentSymptomFromHistory(hist, clean);
@@ -291,15 +408,9 @@ function buildTargetedSymptomFallback(
   const isAskHowTo = /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(clean);
 
   if (isGreetingOrNameOnly(clean)) {
-    if (prevContext) {
-      return {
-        reply: `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้แล้วนะคะ วันนี้เป็นยังไงบ้างคะ อาการ "${prevContext}" จากคราวก่อนดีขึ้นหรือยังคะ หรือวันนี้มีจุดไหนให้มีมี่ช่วยดูแลเพิ่มไหมคะ`,
-        provider: `💬 มีมี่ • ทักทายและเช็กอาการเก่า (${dept})`,
-      };
-    }
     return {
-      reply: `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้พร้อมดูแล${who}แล้วนะคะ วันนี้อากาศและร่างกายเป็นยังไงบ้างคะ พักผ่อนพอไหม มีอาการไม่สบายตัวตรงไหน หรืออยากให้มีมี่ช่วยเช็กค่าความดัน/สุขภาพด้านไหนวันนี้ไหมคะ`,
-      provider: `💬 มีมี่ • ทักทายรับวันใหม่ (${dept})`,
+      reply: buildAbsenceGreetingReply(who, role, prevContext, awayDays),
+      provider: `💬 มีมี่ • ทักทายและถามไถ่ (${dept})`,
     };
   }
 
@@ -590,10 +701,13 @@ async function runMultiAgentBrain(
   msg: string,
   who: string,
   dept: string,
+  role: string,
   img?: string,
   hist: Turn[] = [],
   profileSummary = '',
-  isReviewRequest = false
+  isReviewRequest = false,
+  voiceHint = '',
+  awayDays = 0
 ) {
   if (!img) {
     const emergency = getEmergencyOnlyReply(msg, who);
@@ -601,7 +715,7 @@ async function runMultiAgentBrain(
   }
 
   const rKey = (process.env.OPENROUTER_API_KEY || '').trim();
-  const focusedPrompt = buildFocusedPrompt(msg, who, dept, hist, profileSummary);
+  const focusedPrompt = buildFocusedPrompt(msg, who, dept, hist, profileSummary, voiceHint, awayDays);
 
   if (rKey) {
     const tasks: Array<Promise<SpecialistOutput | null>> = [];
@@ -658,7 +772,7 @@ async function runMultiAgentBrain(
     }
   }
 
-  return buildTargetedSymptomFallback(msg, who, dept, hist);
+  return buildTargetedSymptomFallback(msg, who, dept, role, hist, awayDays);
 }
 
 export async function GET(req: NextRequest) {
@@ -692,12 +806,16 @@ export async function POST(req: NextRequest) {
     const profile = body.healthProfile && typeof body.healthProfile === 'object'
       ? (body.healthProfile as UserHealthProfile)
       : undefined;
+    const memberProfile = body.memberProfile && typeof body.memberProfile === 'object'
+      ? (body.memberProfile as MemberVoiceProfile)
+      : undefined;
+    const { voiceHint, voiceBadge } = buildVoiceToneGuidance(memberProfile);
     const dbPatientContext = lookupId ? await fetchPatientContextFromDb(lookupId) : '';
     const cannabisSafetyNote = buildCannabisContextNote(String(body.message || ''));
     const gentlePivotNote = buildGentleCarePivotNote(String(body.message || ''), String(body.relationRole || body.role || ''));
     const profileSummary = buildProfileSummary(
       profile,
-      [dbPatientContext, healthContext, cannabisSafetyNote, gentlePivotNote].filter(Boolean).join(' | ')
+      [voiceHint, dbPatientContext, healthContext, cannabisSafetyNote, gentlePivotNote].filter(Boolean).join(' | ')
     );
     const dept = body.department ? String(body.department).trim() : 'ทั่วไป';
     const role = body.relationRole ? String(body.relationRole).trim() : 'friend';
@@ -714,6 +832,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const awayDays = detectAwayDays(memberProfile, combinedHistory);
+
     const isReviewRequest =
       action === 'review_user' ||
       /วิเคราะห์.*คนนี้|สรุปคนนี้|ควรเป็นยังไง|ต้องแก้ไขยังไง|ดูแลเขายังไง|ประเมินรายคน/.test(String(body.message || ''));
@@ -725,6 +845,7 @@ export async function POST(req: NextRequest) {
       (isReviewRequest ? defaultReviewMsg : 'สวัสดีค่ะ');
 
     const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและเพื่อนคู่คิดของ G-LIFE (ผู้ใช้เป้าหมาย: ${lookupId || who}, ชื่อเรียก: ${who}, หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept})
+${voiceHint}
 หลักการ:
 1. คิดไว เข้าใจคน อ่อนโยน ปากไว หัวดี มองไว สมองดี แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
 2. ตอบตรงเรื่อง ไม่ยัดคำถามซ้ำๆ และผสานมุมมองการดูแลให้สอดคล้องกับประวัติและค่าตรวจวัดของ${who} โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์
@@ -732,7 +853,22 @@ export async function POST(req: NextRequest) {
 
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
     await logIotReadingIfPresent(lookupId || userId || '', iot, fullMsg);
-    const ai = await runMultiAgentBrain(sys, fullMsg, who, dept, img, combinedHistory, profileSummary, isReviewRequest);
+    const ai = await runMultiAgentBrain(
+      sys,
+      fullMsg,
+      who,
+      dept,
+      role,
+      img,
+      combinedHistory,
+      profileSummary,
+      isReviewRequest,
+      voiceHint,
+      awayDays
+    );
+
+    const prevSymptom = findRecentSymptomFromHistory(combinedHistory, normalizeTyposForTriage(fullMsg));
+    const quickReplies = buildQuickReplies(prevSymptom, isGreetingOrNameOnly(normalizeTyposForTriage(fullMsg)));
 
     if (shouldSaveTrainingSample(fullMsg, ai.reply)) {
       await appendTrainingSample({
@@ -743,6 +879,7 @@ export async function POST(req: NextRequest) {
         relationRole: role,
         department: dept,
         user: who,
+        voiceBadge,
         profileSummary,
         historyCount: combinedHistory.length,
         hasImage: Boolean(img),
@@ -766,6 +903,8 @@ export async function POST(req: NextRequest) {
       ok: true,
       reply: ai.reply,
       provider: ai.provider,
+      voiceBadge,
+      quickReplies,
       userId: lookupId || userId,
       historyCount: combinedHistory.length,
       profileSummary,
