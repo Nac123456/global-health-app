@@ -73,7 +73,13 @@ function normalizeTyposForTriage(raw: string): string {
 function isGreetingOrNameOnly(cleanText: string): boolean {
   const t = cleanText.trim();
   if (!t) return true;
-  return /^(สวัสดี|ทัก|หวัดดี|ดีจ้า|ดีค่ะ|มีมี่|มี่|โดเรมี่|โดเรมี|เปิดแอป|กลับมาแล้ว|วันนี้|สวัสดีค่ะ|หวัดดีค่ะ|หายไปเลย|คิดถึง|ทักนะ)(?:\s*(?:ค่ะ|คะ|นะ|จ้า|พี่ก้อง|มีมี่))?$/i.test(t);
+  return /^(สวัสดี|ทัก|หวัดดี|ดีจ้า|ดีค่ะ|มี|มีมี่|มี่|โดเรมี่|โดเรมี|เปิดแอป|กลับมาแล้ว|วันนี้|สวัสดีค่ะ|หวัดดีค่ะ|หายไปเลย|ทักนะ)(?:\s*(?:ค่ะ|คะ|นะ|จ้า|พี่ก้อง|มีมี่))?$/i.test(t);
+}
+
+function isAffectionOrCasualChat(cleanText: string): boolean {
+  const t = cleanText.trim();
+  if (!t) return false;
+  return /คิดถึง|คุยกันหน่อย|คุยเล่น|คุยแบบปกติ|ไม่มีไข้|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ชิลๆ|ว่างๆ|เล่าให้ฟัง/i.test(t);
 }
 
 function isContinuationOrNarrativePhrase(cleanText: string): boolean {
@@ -84,9 +90,11 @@ function isContinuationOrNarrativePhrase(cleanText: string): boolean {
 
 function extractCoreSymptomLabel(text: string): string {
   const clean = normalizeTyposForTriage(text);
+  if (isAffectionOrCasualChat(clean) || isGreetingOrNameOnly(clean)) return '';
+
   const matches: string[] = [];
   if (/ปวดหัว|ปวดศีรษะ|เวียนหัว|มึนหัว|บ้านหมุน|ไมเกรน/.test(clean)) matches.push('ปวดหัว');
-  if (/มีไข้|ตัวร้อน|ไข้ขึ้น|ไข้/.test(clean)) matches.push('มีไข้');
+  if (!/ไม่มีไข้|ไม่เป็นไข้|ไข้ลดแล้ว/.test(clean) && /มีไข้|ตัวร้อน|ไข้ขึ้น|ไข้/.test(clean)) matches.push('มีไข้');
   if (/ปวดฟัน|เสียวฟัน|ปวดเหงือก|เหงือกบวม|ฟันผุ|ฟันโยก/.test(clean)) matches.push('ปวดฟัน/เหงือก');
   if (/ไม่มีแรง|อ่อนแรง|แรงตก|ยกไม่ขึ้น|เดินเซ|ทรุด/.test(clean)) matches.push('ไม่มีแรง');
   if (/ปวดขา|ขา|เข่า|น่อง|สะโพก/.test(clean)) matches.push('อาการที่ขา');
@@ -97,7 +105,7 @@ function extractCoreSymptomLabel(text: string): string {
   if (/ความดัน|ชีพจร|sys|dia|iot/i.test(clean)) matches.push('ค่าตรวจวัด/IoT');
 
   if (matches.length > 0) return matches.slice(0, 2).join(' และ ');
-  if (!isGreetingOrNameOnly(clean) && !isContinuationOrNarrativePhrase(clean) && clean.length <= 24) {
+  if (!isContinuationOrNarrativePhrase(clean) && clean.length <= 24) {
     return clean;
   }
   return '';
@@ -158,7 +166,7 @@ function buildAbsenceGreetingReply(
   const isLongAway = awayDays >= 2 || role === 'away_check';
   const symptomFollowUp = prevContext
     ? `แล้วอาการ "${prevContext}" ของวันก่อนดีขึ้นหรือยังคะ`
-    : 'วันนี้ร่างกายและอาการต่างๆ เป็นยังไงบ้างคะ';
+    : 'วันนี้ร่างกายและชีวิตประจำวันเป็นยังไงบ้างคะ';
 
   if (isLongAway) {
     if (/lover|partner|crush/i.test(role)) {
@@ -180,15 +188,22 @@ function buildAbsenceGreetingReply(
     return `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้แล้วนะคะ วันนี้เป็นยังไงบ้างคะ อาการ "${prevContext}" จากวันก่อนดีขึ้นหรือยังคะ หรือวันนี้มีจุดไหนให้มีมี่ช่วยดูแลเพิ่มไหมคะ`;
   }
 
-  return `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้พร้อมดูแล${who}แล้วนะคะ วันนี้เป็นยังไงบ้างคะ พักผ่อนพอไหม มีอาการไม่สบายตัวตรงไหน หรืออยากให้มีมี่ช่วยเช็กสุขภาพด้านไหนวันนี้ดีคะ`;
+  return `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้พร้อมคุยกับ${who}แบบสบายๆ แล้วนะคะ วันนี้อากาศและบรรยากาศรอบตัวเป็นยังไงบ้างคะ พักผ่อนพอไหม มีเรื่องไหนอยากชวนมีมี่คุยวันนี้ดีคะ`;
 }
 
-function buildQuickReplies(prevContext: string, isGreeting: boolean): string[] {
+function buildQuickReplies(prevContext: string, isGreeting: boolean, isCasualChat: boolean): string[] {
+  if (isCasualChat) {
+    return [
+      'วันนี้อยากคุยเรื่องทั่วไปสบายๆ ค่ะ',
+      'เล่าเรื่องงาน/ชีวิตวันนี้ให้มีมี่ฟังค่ะ',
+      'แวะมาทักทายเฉยๆ ค่ะ ไม่มีอาการป่วยค่ะ',
+    ];
+  }
   if (isGreeting && prevContext) {
     return [
       `อาการ ${prevContext} ดีขึ้นแล้วค่ะ`,
       `ยังมีอาการ ${prevContext} อยู่ค่ะ`,
-      'สบายดี วันนี้อยากคุยเรื่องทั่วไปก่อนค่ะ',
+      'วันนี้คุยกันแบบปกติไม่มีไข้ค่ะ',
     ];
   }
   if (isGreeting) {
@@ -215,8 +230,11 @@ function detectHumanMoodAndUrgency(cleanText: string): string {
   if (/ทำไง|ทำยังไง|ควรทำไง|ต้องทำไง|ช่วยแนะนำ/.test(cleanText)) {
     return 'ต้องการคำแนะนำวิธีปฏิบัติตัวที่เข้าใจง่ายและปลอดภัย';
   }
+  if (isAffectionOrCasualChat(cleanText)) {
+    return 'ชวนคุยแบบปกติ/แสดงความรู้สึกอบอุ่น ไม่ต้องป่วยถึงคุยกันได้ ให้คุยรับเรื่องทั่วไปอย่างเป็นธรรมชาติและนุ่มนวล';
+  }
   if (isGreetingOrNameOnly(cleanText)) {
-    return 'เปิดแอป/ทักทาย ต้องการความอบอุ่น เป็นกันเอง เหมือนคนใกล้ชิด และถามอาการวันก่อนอย่างนุ่มนวล';
+    return 'เปิดแอป/ทักทาย ต้องการความอบอุ่น เป็นกันเอง เหมือนคนใกล้ชิด และถามไถ่อย่างนุ่มนวล';
   }
   return 'คุยทั่วไป/เล่าอาการ ต้องการความเข้าใจ เป็นกันเอง และซักต่ออย่างนุ่มนวล';
 }
@@ -242,10 +260,14 @@ function getEmergencyOnlyReply(rawMsg: string, who: string): { reply: string; pr
 }
 
 function findRecentSymptomFromHistory(hist: Turn[], currentClean: string): string {
+  if (isAffectionOrCasualChat(currentClean) || /ไม่มีไข้|ไม่ได้ป่วย|ไม่ป่วย/i.test(currentClean)) {
+    return '';
+  }
+
   const userTurns = (hist || [])
     .filter((t) => t.sender === 'user' && t.text)
     .map((t) => normalizeTyposForTriage(String(t.text || '')))
-    .filter((t) => t && t !== currentClean && !isGreetingOrNameOnly(t) && !/^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ต่อสิ|อ้าว)$/i.test(t));
+    .filter((t) => t && t !== currentClean && !isGreetingOrNameOnly(t) && !isAffectionOrCasualChat(t) && !/^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ต่อสิ|อ้าว)$/i.test(t));
 
   for (let i = userTurns.length - 1; i >= 0; i--) {
     const label = extractCoreSymptomLabel(userTurns[i]);
@@ -366,8 +388,10 @@ function buildFocusedPrompt(
     .filter(Boolean)
     .join('\n');
 
-  const intentHint = isGreetingOrNameOnly(normalizedClean)
-    ? `ผู้ใช้ทักทายหรือกลับมาคุย${awayDays > 0 ? ` (ห่างหายไปราว ${awayDays} วัน)` : ''} ${recentSymptom ? `โดยมีอาการวันก่อนคือ "${recentSymptom}" ควรทักทายอบอุ่นเป็นกันเองแล้วถามไถ่ว่าอาการวันก่อนดีขึ้นหรือยัง` : 'ควรทักทายอบอุ่นเป็นกันเองและถามไถ่เรื่องทั่วไป/สุขภาพอย่างนุ่มนวล'}`
+  const intentHint = isAffectionOrCasualChat(normalizedClean)
+    ? `ผู้ใช้อยากคุยแบบปกติหรือแสดงความรู้สึกอบอุ่น (${rawClean}) ไม่ต้องป่วยหรือมีไข้ถึงคุยกันได้ ให้คุยรับเรื่องทั่วไปอย่างเป็นกันเอง สบายๆ และไม่ยัดคำถามซักโรค`
+    : isGreetingOrNameOnly(normalizedClean)
+    ? `ผู้ใช้ทักทายหรือกลับมาคุย${awayDays > 0 ? ` (ห่างหายไปราว ${awayDays} วัน)` : ''} ${recentSymptom ? `โดยมีอาการวันก่อนคือ "${recentSymptom}" ควรทักทายอบอุ่นเป็นกันเองแล้วถามไถ่ว่าอาการวันก่อนดีขึ้นหรือยัง` : 'ควรทักทายอบอุ่นเป็นกันเองและถามไถ่เรื่องทั่วไป/ชีวิตประจำวันอย่างนุ่มนวล'}`
     : /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(normalizedClean)
     ? `ผู้ใช้อ้างอิงจากประเด็นก่อนหน้า (${recentSymptom || 'อาการที่กำลังคุย'}) และถามวิธีปฏิบัติตัว/ดูแลเบื้องต้น`
     : /^(?:[0-9]|10)(?:\s*\/\s*10)?$/.test(normalizedClean)
@@ -406,6 +430,19 @@ function buildTargetedSymptomFallback(
   const isSeverityOnly = /^(?:[0-9]|10)(?:\s*\/\s*10)?$/.test(clean);
   const isDurationOnly = /^(?:[0-9]+\s*(?:วัน|ชม\.|ชั่วโมง|นาที|สัปดาห์|เดือน)|เมื่อวาน|เมื่อเช้า|เมื่อคืน|วันนี้)$/i.test(clean);
   const isAskHowTo = /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(clean);
+
+  if (isAffectionOrCasualChat(clean)) {
+    if (/คิดถึง/.test(clean)) {
+      return {
+        reply: `มีมี่ก็คิดถึง${who}นะคะ ดีใจนะที่แวะมาคุยกัน ไม่ต้องรอให้ป่วยหรือมีไข้ถึงคุยกันได้นะคะ วันนี้อยากคุยเรื่องทั่วไป ชิลๆ เรื่องงาน หรือเรื่องอะไรสบายๆ เล่าให้มีมี่ฟังได้เลยค่ะ`,
+        provider: `💬 มีมี่ • คุยสบายเป็นกันเอง (${dept})`,
+      };
+    }
+    return {
+      reply: `ได้เลยค่ะ${who} คุยกันแบบปกติสบายๆ ได้เลย ไม่ต้องมีไข้หรือไม่สบายถึงจะคุยกันได้นะคะ วันนี้อยากคุยเรื่องอะไร หรืออยากเล่าเรื่องทั่วไปให้มีมี่ฟังไหมคะ`,
+      provider: `💬 มีมี่ • คุยทั่วไปสบายๆ (${dept})`,
+    };
+  }
 
   if (isGreetingOrNameOnly(clean)) {
     return {
@@ -848,8 +885,8 @@ export async function POST(req: NextRequest) {
 ${voiceHint}
 หลักการ:
 1. คิดไว เข้าใจคน อ่อนโยน ปากไว หัวดี มองไว สมองดี แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
-2. ตอบตรงเรื่อง ไม่ยัดคำถามซ้ำๆ และผสานมุมมองการดูแลให้สอดคล้องกับประวัติและค่าตรวจวัดของ${who} โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์
-3. หากมีอาการฉุกเฉินรุนแรงให้เตือนให้รีบกดปุ่ม SOS หรือพบแพทย์ทันที`;
+2. ไม่ต้องรอให้ป่วยหรือมีไข้ถึงคุยกันได้ หากผู้ใช้ทักทายหรือชวนคุยเรื่องทั่วไป/ความรู้สึก ให้คุยรับอย่างเป็นกันเองและไม่ยัดเยียดคำถามซักโรค
+3. ตอบตรงเรื่อง ไม่ยัดคำถามซ้ำๆ และผสานมุมมองการดูแลให้สอดคล้องกับประวัติและค่าตรวจวัดของ${who} โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์`;
 
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
     await logIotReadingIfPresent(lookupId || userId || '', iot, fullMsg);
@@ -867,8 +904,13 @@ ${voiceHint}
       awayDays
     );
 
-    const prevSymptom = findRecentSymptomFromHistory(combinedHistory, normalizeTyposForTriage(fullMsg));
-    const quickReplies = buildQuickReplies(prevSymptom, isGreetingOrNameOnly(normalizeTyposForTriage(fullMsg)));
+    const normalizedForReplies = normalizeTyposForTriage(fullMsg);
+    const prevSymptom = findRecentSymptomFromHistory(combinedHistory, normalizedForReplies);
+    const quickReplies = buildQuickReplies(
+      prevSymptom,
+      isGreetingOrNameOnly(normalizedForReplies),
+      isAffectionOrCasualChat(normalizedForReplies)
+    );
 
     if (shouldSaveTrainingSample(fullMsg, ai.reply)) {
       await appendTrainingSample({
