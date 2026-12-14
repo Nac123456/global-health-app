@@ -40,6 +40,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
   const [largeTxt, setLargeTxt] = useState(false);
   const [highCtr, setHighCtr] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const [iotOpen, setIotOpen] = useState(false);
   const [bpSys, setBpSys] = useState('');
@@ -160,16 +161,18 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       window.speechSynthesis.cancel();
     }
     setSpeakingId(null);
+    setIsPlayingAudio(false);
   };
 
   const speakMsg = (id: string, txt: string) => {
     setVoiceStatus(null);
-    if (speakingId === id) {
+    if (speakingId === id && isPlayingAudio) {
       stopAudio();
       return;
     }
     stopAudio();
     setSpeakingId(id);
+    setIsPlayingAudio(true);
     const clean = txt.replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim();
     const fallbackTTS = () => {
       try {
@@ -177,9 +180,13 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         u.lang = 'th-TH';
         const v = window.speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith('th'));
         if (v) u.voice = v;
-        u.onend = () => setSpeakingId(null);
+        u.onend = () => {
+          setSpeakingId(null);
+          setIsPlayingAudio(false);
+        };
         u.onerror = () => {
           setSpeakingId(null);
+          setIsPlayingAudio(false);
           setVoiceStatus(
             'อุปกรณ์/เบราว์เซอร์นี้ไม่รองรับเสียงอ่านภาษาไทย (ลองเปิดใน Chrome หรือเพิ่มเสียงภาษาไทยในเครื่อง)'
           );
@@ -187,11 +194,15 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         window.speechSynthesis.speak(u);
       } catch {
         setSpeakingId(null);
+        setIsPlayingAudio(false);
       }
     };
     const a = new Audio(`/api/tts?lang=th&text=${encodeURIComponent(clean.slice(0, 400))}`);
     audioRef.current = a;
-    a.onended = () => setSpeakingId(null);
+    a.onended = () => {
+      setSpeakingId(null);
+      setIsPlayingAudio(false);
+    };
     a.onerror = () => {
       audioRef.current = null;
       fallbackTTS();
@@ -200,6 +211,19 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       audioRef.current = null;
       fallbackTTS();
     });
+  };
+
+  const handleTopPlayToggle = () => {
+    if (isPlayingAudio) {
+      stopAudio();
+      return;
+    }
+    const lastMimi = [...messages].reverse().find((m) => m.sender === 'mimi' && m.text.trim());
+    if (!lastMimi) {
+      setVoiceStatus('ยังไม่มีข้อความของมีมี่ให้อ่านออกเสียงค่ะ');
+      return;
+    }
+    speakMsg(lastMimi.id, lastMimi.text);
   };
 
   const handleSend = async (customText?: string, iotPayload?: string) => {
@@ -284,6 +308,28 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
             </button>
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleTopPlayToggle}
+              title={isPlayingAudio ? 'หยุดเล่นเสียง' : 'เล่นเสียงข้อความล่าสุด'}
+              aria-label={isPlayingAudio ? 'หยุดเล่นเสียง' : 'เล่นเสียงข้อความล่าสุด'}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                isPlayingAudio
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {isPlayingAudio ? '⏸ หยุดเล่น' : '▶ Play'}
+            </button>
+            <button
+              type="button"
+              onClick={stopAudio}
+              title="หยุดเสียง"
+              aria-label="หยุดเสียง"
+              className="w-8 h-8 rounded-full bg-white border border-slate-200 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center justify-center transition whitespace-nowrap shrink-0"
+            >
+              ⏹
+            </button>
             <button
               type="button"
               onClick={() => setCompactChat((v) => !v)}
@@ -505,12 +551,12 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
                       type="button"
                       onClick={() => speakMsg(m.id, m.text)}
                       className={`px-2.5 py-0.5 rounded-full font-medium transition ${
-                        speakingId === m.id
+                        speakingId === m.id && isPlayingAudio
                           ? 'bg-rose-600 text-white'
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                       }`}
                     >
-                      {speakingId === m.id ? 'หยุด' : 'ลำโพง'}
+                      {speakingId === m.id && isPlayingAudio ? 'หยุด' : 'ลำโพง'}
                     </button>
                   )}
                 </div>
