@@ -6,6 +6,16 @@ import { encryptForVault } from '@/lib/glife-vault';
 
 type Turn = { sender?: string; text?: string };
 
+type UserHealthProfile = {
+  userId?: string;
+  conditions?: string[];
+  carePlan?: string;
+  dietGoal?: string;
+  exerciseGoal?: string;
+  environmentNote?: string;
+  medicationsNote?: string;
+};
+
 const OPENROUTER_ENDPOINT = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
 
 function formatHonorific(rawName: string): string {
@@ -37,6 +47,21 @@ function sanitizeReply(raw: string): string {
   return txt;
 }
 
+function buildProfileSummary(profile?: UserHealthProfile, fallbackContext = ''): string {
+  if (!profile) return fallbackContext;
+  const parts: string[] = [];
+  if (Array.isArray(profile.conditions) && profile.conditions.length > 0) {
+    parts.push(`โรคหรืออาการที่บันทึกไว้: ${profile.conditions.join(', ')}`);
+  }
+  if (profile.carePlan) parts.push(`แนวทางการดูแล/รักษาที่ได้รับ: ${profile.carePlan}`);
+  if (profile.medicationsNote) parts.push(`ยาหรือข้อควรระวังเรื่องยา: ${profile.medicationsNote}`);
+  if (profile.dietGoal) parts.push(`แนวทางการกินที่เน้น: ${profile.dietGoal}`);
+  if (profile.exerciseGoal) parts.push(`แนวทางการออกกำลังกายที่เน้น: ${profile.exerciseGoal}`);
+  if (profile.environmentNote) parts.push(`สภาพแวดล้อม/อากาศที่ต้องระวัง: ${profile.environmentNote}`);
+  if (fallbackContext) parts.push(`บริบทเพิ่มเติม: ${fallbackContext}`);
+  return parts.join(' | ');
+}
+
 async function appendTrainingSample(sample: Record<string, unknown>) {
   try {
     const dataDir = path.join(process.cwd(), 'data', 'glife-ai-training');
@@ -52,7 +77,7 @@ async function runBrain(
   who: string,
   img?: string,
   hist: Turn[] = [],
-  healthContext = ''
+  profileSummary = ''
 ) {
   if (!img) {
     const emergency = getEmergencyOnlyReply(msg, who);
@@ -60,12 +85,12 @@ async function runBrain(
   }
 
   const rKey = (process.env.OPENROUTER_API_KEY || '').trim();
-  const ctx = hist.slice(-4).map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${h.text || ''}`).join('\n');
-  const contextBlock = healthContext ? `\nบริบทสุขภาพและข้อควรระวังของ${who}: ${healthContext}` : '';
+  const ctx = hist.slice(-5).map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${h.text || ''}`).join('\n');
+  const contextBlock = profileSummary ? `\nประวัติและบริบทเฉพาะของ${who}: ${profileSummary}` : '';
   const prompt = [
     sys,
     contextBlock,
-    ctx ? `บทสนทนาล่าสุด:\n${ctx}` : '',
+    ctx ? `บทสนทนาและประวัติล่าสุด:\n${ctx}` : '',
     `${who}ถามหรือเล่าว่า:\n${msg}`,
   ]
     .filter(Boolean)
@@ -78,15 +103,15 @@ async function runBrain(
 
     for (const mdl of candidateModels) {
       try {
-        const foodInstruction = img
-          ? `\nหากเป็นรูปอาหาร ให้ช่วยดูสิ่งที่เห็นในรูป และจัดคำตอบเป็น 3 ส่วนสั้นๆ อ่านง่าย:\n1) อะไรกินได้ / พอดี\n2) อะไรควรลดหรือเลี่ยง\n3) ปริมาณกะประมาณคร่าวๆ (เช่น ส้มประมาณ 2-3 กลีบ) โดยย้ำว่าเป็นแนวทางกะประมาณที่ควรปรับตามค่าสุขภาพจริงและคำแนะนำแพทย์`
+        const imageGuidance = img
+          ? `\nหากมีรูปภาพ ให้ดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารหรือสิ่งรอบตัว ให้เชื่อมโยงกับประวัติและข้อควรระวังของ${who} บอกสิ่งที่ควรทำ สิ่งที่ควรเลี่ยง และปริมาณหรือระดับที่เหมาะสมแบบกะประมาณ โดยย้ำว่าเป็นแนวทางดูแลเบื้องต้นที่ควรปรับตามคำแนะนำแพทย์`
           : '';
 
         const userContent = img
           ? [
               {
                 type: 'text',
-                text: `${sys}${contextBlock}${foodInstruction}\n${msg || 'ช่วยดูรูปนี้และให้คำแนะนำแบบเป็นกันเองหน่อยนะคะ'}`,
+                text: `${sys}${contextBlock}${imageGuidance}\n${msg || 'ช่วยดูรูปนี้และให้คำแนะนำแบบเป็นกันเองหน่อยนะคะ'}`,
               },
               { type: 'image_url', image_url: { url: img } },
             ]
@@ -107,7 +132,7 @@ async function runBrain(
               ? [{ role: 'user', content: userContent }]
               : [{ role: 'system', content: sys }, { role: 'user', content: prompt }],
             temperature: 0.65,
-            max_tokens: 420,
+            max_tokens: 460,
           }),
         });
 
@@ -117,7 +142,7 @@ async function runBrain(
         if (r.ok && contentText) {
           return {
             reply: contentText,
-            provider: img ? '🥗 มีมี่ Vision ดูแลอาหาร' : '💬 มีมี่คุยโต้ตอบ',
+            provider: img ? '🩺 มีมี่ Vision ดูแลรายบุคคล' : '🩺 มีมี่ดูแลรายบุคคล',
           };
         }
       } catch {}
@@ -125,7 +150,7 @@ async function runBrain(
   }
 
   return {
-    reply: `มีมี่ฟัง${who}อยู่นะคะ เรื่องนี้เป็นอย่างไรบ้างคะ เล่าให้มีมี่ฟังต่อได้เลยค่ะ`,
+    reply: `มีมี่รับฟัง${who}อยู่นะคะ เรื่องนี้เป็นอย่างไรบ้างคะ เล่าให้มีมี่ฟังต่อได้เลยค่ะ`,
     provider: '💬 มีมี่คุยโต้ตอบ',
   };
 }
@@ -135,31 +160,37 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const msg = String(body.message || '').trim() || 'สวัสดีค่ะ';
     const who = formatHonorific(String(body.userName || body.name || 'คุณ'));
+    const userId = body.userId ? String(body.userId).trim() : null;
     const img = body.imageBase64 ? String(body.imageBase64) : undefined;
     const iot = body.iotReading ? String(body.iotReading).trim() : '';
     const healthContext = body.healthContext ? String(body.healthContext).trim() : '';
+    const profile = body.healthProfile && typeof body.healthProfile === 'object'
+      ? (body.healthProfile as UserHealthProfile)
+      : undefined;
+    const profileSummary = buildProfileSummary(profile, healthContext);
     const dept = body.department ? String(body.department).trim() : 'ทั่วไป';
     const role = body.relationRole ? String(body.relationRole).trim() : 'friend';
     const threadTitle = body.threadTitle ? String(body.threadTitle).trim() : 'มีมี่ • พี่ก้องมาแล้ว';
     const hist = Array.isArray(body.history) ? (body.history as Turn[]) : [];
 
-    const sys = `คุณคือ "มีมี่" เพื่อนคู่คิดและผู้ช่วยดูแลของ G-LIFE (หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept}, คู่สนทนา: ${who})
-หลักการ:
-1. คุยโต้ตอบแบบธรรมชาติ เป็นกันเอง เหมือนเพื่อนคุยกัน ถามอะไรตอบตรงเรื่องนั้น ไม่ต้องยัดคำถามหลายข้อติดกัน
-2. ใช้ภาษาไทยล้วนที่อ่านง่าย ฟังแล้วสบายหู แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
-3. ถ้ามีรูปภาพให้ช่วยดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่กินได้ สิ่งที่ควรลด/เลี่ยง และปริมาณกะประมาณคร่าวๆ ตามบริบทสุขภาพ โดยไม่ฟันธงแทนแพทย์หรือชั่งน้ำหนักแม่นยำจากภาพ
+    const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและเพื่อนคู่คิดส่วนบุคคลของ G-LIFE (ผู้ใช้: ${userId || who}, ชื่อเรียก: ${who}, หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept})
+หลักการดูแลรายบุคคล:
+1. คุยโต้ตอบแบบธรรมชาติ เป็นกันเอง เหมือนเพื่อนและผู้ช่วยที่คอยจำเรื่องของ${who}ได้ แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
+2. เมื่อผู้ใช้ถามหรือเล่าเรื่องโรคที่เป็น การดูแล/รักษา การกิน การออกกำลังกาย หรือสภาพอากาศ/สิ่งแวดล้อมที่จะออกไปเจอ ให้ปรับคำแนะนำให้สอดคล้องกับประวัติของ${who} โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์ และไม่เดาข้อมูลที่ไม่มี
+3. หากมีรูปภาพ ให้ช่วยดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่พอกินได้ สิ่งที่ควรลด/เลี่ยง และปริมาณกะประมาณคร่าวๆ ตามบริบทสุขภาพ
 4. หากมีอาการฉุกเฉินรุนแรงให้เตือนให้รีบกดปุ่ม SOS หรือพบแพทย์ทันที`;
 
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
-    const ai = await runBrain(sys, fullMsg, who, img, hist, healthContext);
+    const ai = await runBrain(sys, fullMsg, who, img, hist, profileSummary);
 
     await appendTrainingSample({
       timestamp: new Date().toISOString(),
+      userId,
       threadTitle,
       relationRole: role,
       department: dept,
       user: who,
-      healthContext,
+      profileSummary,
       hasImage: Boolean(img),
       input: fullMsg,
       output: ai.reply,
@@ -168,7 +199,7 @@ export async function POST(req: NextRequest) {
 
     try {
       await supabaseAdmin.from('glife_module_mimi_chats').insert({
-        user_id: body.userId || null,
+        user_id: userId,
         relation_role: role,
         encrypted_user_message: encryptForVault(fullMsg),
         encrypted_ai_reply: encryptForVault(ai.reply),
@@ -176,7 +207,13 @@ export async function POST(req: NextRequest) {
       });
     } catch {}
 
-    return NextResponse.json({ ok: true, reply: ai.reply, provider: ai.provider });
+    return NextResponse.json({
+      ok: true,
+      reply: ai.reply,
+      provider: ai.provider,
+      userId,
+      profileSummary,
+    });
   } catch (e: unknown) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
