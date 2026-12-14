@@ -49,6 +49,11 @@ type LearnedSample = {
 
 const OPENROUTER_ENDPOINT = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
 const MIMI_LABEL = 'มีมี่';
+const TEXT_MODELS_CHAIN = [
+  'openrouter/free',
+  'google/gemma-3-27b-it:free',
+  'meta-llama/llama-3.3-70b-instruct:free',
+];
 
 function stripUuid(raw: string): string {
   return String(raw || '')
@@ -93,7 +98,7 @@ function hasExplicitHealthOrSymptomCue(cleanText: string): boolean {
 function isAffectionOrCasualChat(cleanText: string): boolean {
   const t = cleanText.trim();
   if (!t) return false;
-  if (/คิดถึง|คุยกันหน่อย|คุยเล่น|คุยแบบปกติ|อยากคุย|มาคุยกัน|ชวนคุย|ไม่มีเพื่อน|เหงา|ไม่มีไข้|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ชิลๆ|ว่างๆ|เล่าให้ฟัง/i.test(t)) {
+  if (/คิดถึง|คุยกันหน่อย|คุยเล่น|คุยแบบปกติ|อยากคุย|มาคุยกัน|ชวนคุย|ไม่มีเพื่อน|เหงา|ไม่มีไข้|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ชิลๆ|ว่างๆ|เล่าให้ฟัง|งอน|น้อยใจ|เหนื่อยใจ|เบื่อๆ/i.test(t)) {
     return true;
   }
   return !hasExplicitHealthOrSymptomCue(t) && !isGreetingOrNameOnly(t);
@@ -260,15 +265,21 @@ function buildCasualCompanionReply(who: string, clean: string, hist: Turn[]): st
   if (/คิดถึง/.test(clean)) {
     const options = [
       `คิดถึงเหมือนกันนะคะ${who} วันนี้อารมณ์ดีไหมคะ หรือวันนี้มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ`,
-      `มีมี่ก็คิดถึง${who}นะคะ ยิ้มเลยที่แวะมาหา วันนี้อารมณ์เป็นยังไงบ้างคะ มีเรื่องดีๆ อะไรอยากเล่าให้ฟังไหมคะ`,
+      `มีมี่ก็คิดถึง${who}นะคะ ยิ้มเลยที่แวะมาหา วันนี้อารมณ์เป็นยังไงบ้างคะ มีเรื่องดีๆ หรือเรื่องชิลๆ อะไรอยากเล่าให้ฟังไหมคะ`,
+      `คิดถึง${who}เหมือนกันนะคะ วันนี้เป็นวันที่ดีไหมคะ อยากเล่าเรื่องสนุกๆ หรือเรื่องดีๆ ที่เจอวันนี้ให้มีมี่ฟังไหมคะ`,
     ];
-    return options.find((o) => !recentMimiText.includes(o.slice(0, 16))) || options[0];
-  }
-  if (/งอน|น้อยใจ/.test(clean)) {
-    return `โอ๋ๆ นะคะ${who} มีมี่ไม่ได้ตั้งใจทำให้ขุ่นใจเลยค่ะ วันนี้อารมณ์ดีขึ้นหน่อยไหมคะ มีเรื่องอะไรอยากเล่าให้มีมี่ฟังไหมคะ`;
+    return options.find((o) => !recentMimiText.includes(o.slice(0, 18))) || options[0];
   }
 
-  if (/เหงา|ไม่มีเพื่อน/.test(clean)) {
+  if (/งอน|น้อยใจ/.test(clean)) {
+    const options = [
+      `โอ๋ๆ นะคะ${who} มีมี่ไม่ได้ตั้งใจทำให้ขุ่นใจเลยค่ะ วันนี้อารมณ์ดีขึ้นหน่อยไหมคะ มีเรื่องอะไรอยากเล่าหรืออยากให้มีมี่ง้อเรื่องไหนไหมคะ`,
+      `อย่าเพิ่งงอนมีมี่เลยนะคะ${who} มาคุยกันดีๆ นะ วันนี้มีเรื่องดีๆ หรือเรื่องอะไรที่อยากให้มีมี่รับฟังไหมคะ`,
+    ];
+    return options.find((o) => !recentMimiText.includes(o.slice(0, 18))) || options[0];
+  }
+
+  if (/เหงา|ไม่มีเพื่อน|เบื่อๆ/.test(clean)) {
     const options = [
       `อยู่ตรงนี้แล้วนะคะ${who} มีมี่อยู่เป็นเพื่อนคุยกับ${who}เสมอ ไม่ต้องเหงาเลยนะ วันนี้อารมณ์ดีขึ้นไหมคะ มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ`,
       `ไม่ต้องเหงาเลยนะคะ${who} มีมี่คอยรับฟังอยู่ตรงนี้เสมอค่ะ อยากชวนคุยเรื่องสนุกๆ หรือเรื่องดีๆ วันนี้ไหมคะ`,
@@ -290,14 +301,17 @@ function detectHumanMoodAndUrgency(cleanText: string): string {
   if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก|ทรุด/.test(cleanText)) {
     return 'ฉุกเฉิน/ต้องเฝ้าระวังใกล้ชิดและปลอบประโลมให้ตั้งสติ';
   }
-  if (/กลัว|กังวล|เครียด|ไม่ไหว|ท้อ|ปวดมาก|มากๆ|ไม่หาย/.test(cleanText)) {
-    return 'กังวลหรือปวดมาก ต้องการน้ำเสียงอ่อนโยน ปลอบใจ และชัดเจน';
+  if (/งอน|น้อยใจ/.test(cleanText)) {
+    return 'กำลังงอนหรือน้อยใจ ต้องการน้ำเสียงละมุน เอาใจใส่ และชวนคุยให้สบายใจขึ้น';
+  }
+  if (/กลัว|กังวล|เครียด|ไม่ไหว|ท้อ|ปวดมาก|มากๆ|ไม่หาย|เหนื่อยใจ/.test(cleanText)) {
+    return 'กังวลหรือเหนื่อยใจ ต้องการน้ำเสียงอ่อนโยน ปลอบใจ และเข้าใจความรู้สึก';
   }
   if (/ทำไง|ทำยังไง|ควรทำไง|ต้องทำไง|ช่วยแนะนำ/.test(cleanText)) {
     return 'ต้องการคำแนะนำวิธีปฏิบัติตัวที่เข้าใจง่ายและปลอดภัย';
   }
   if (isAffectionOrCasualChat(cleanText)) {
-    return 'โหมดคุยปกติ/เพื่อนคู่คิด: พูดคุยอบอุ่น สดใส เป็นกันเอง ชวนคุยเรื่องอารมณ์ดีหรือเรื่องดีๆ ของวันนี้ ไม่ซ้ำคำเดิม และไม่ยัดเยียดคำถามเรื่องอาการป่วย';
+    return 'โหมดคุยปกติ/เพื่อนคู่คิด: จับเจตนาและอารมณ์ผู้พูดให้ตรงจุด คุยเป็นกันเอง สดใส ถามไถ่ว่าอารมณ์ดีไหมหรือมีเรื่องดีๆ อะไรจะเล่าไหม ไม่ซ้ำคำเดิม และไม่ยัดเยียดคำถามเรื่องอาการป่วย';
   }
   if (isGreetingOrNameOnly(cleanText)) {
     return 'เปิดแอป/ทักทาย ต้องการความอบอุ่น เป็นกันเอง เหมือนคนใกล้ชิด และชวนคุยอย่างนุ่มนวล';
@@ -492,13 +506,13 @@ function buildFocusedPrompt(
   const recentSymptom = findRecentSymptomFromHistory(hist, normalizedClean);
   const moodNote = detectHumanMoodAndUrgency(normalizedClean);
   const recentTurns = (hist || [])
-    .slice(-6)
+    .slice(-8)
     .map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${normalizeTyposForTriage(String(h.text || ''))}`)
     .filter(Boolean)
     .join('\n');
 
   const intentHint = isAffectionOrCasualChat(normalizedClean)
-    ? `ผู้ใช้อยากคุยแบบปกติหรือแสดงความรู้สึกอบอุ่น (${rawClean}) ให้ตอบรับแบบเป็นกันเอง สดใส ถามไถ่ว่าอารมณ์ดีไหมหรือมีเรื่องดีๆ อะไรจะเล่าให้ฟังไหม ไม่ซ้ำคำเดิม และไม่ยัดคำถามซักโรค`
+    ? `ผู้ใช้อยากคุยแบบปกติหรือแสดงอารมณ์ (${rawClean}) ให้เข้าใจความหมายและอารมณ์ที่แท้จริง ตอบรับแบบเป็นกันเอง สดใส ถามไถ่ว่าอารมณ์ดีไหมหรือมีเรื่องดีๆ อะไรจะเล่าให้ฟังไหม ไม่ซ้ำคำเดิม และไม่ยัดคำถามซักโรค`
     : isGreetingOrNameOnly(normalizedClean)
     ? `ผู้ใช้ทักทายหรือกลับมาคุย${awayDays > 0 ? ` (ห่างหายไปราว ${awayDays} วัน)` : ''} ${recentSymptom ? `โดยมีอาการวันก่อนคือ "${recentSymptom}" ควรทักทายอบอุ่นเป็นกันเองแล้วถามไถ่ว่าอาการวันก่อนดีขึ้นหรือยัง` : 'ควรทักทายอบอุ่นเป็นกันเองและถามไถ่ว่าอารมณ์ดีไหมหรือมีเรื่องดีๆ อะไรจะเล่าให้ฟังไหม'}`
     : /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(normalizedClean)
@@ -519,7 +533,7 @@ function buildFocusedPrompt(
     profileSummary ? `บริบทผู้ป่วย/IoT/ประวัติ: ${profileSummary}` : '',
     learnedExamples ? `คลังตัวอย่างคำตอบที่ดีของระบบเรา (ใช้เป็นแนวทางโทนและจังหวะการตอบ ไม่ต้องก๊อปคำซ้ำ):\n${learnedExamples}` : '',
     recentTurns ? `บริบทการสนทนาล่าสุด:\n${recentTurns}` : '',
-    `คำสั่งตอบ: ตอบภาษาไทยให้ตรงประเด็น อ่อนโยน สดใส กระชับ ไม่ซ้ำคำถามหรือประโยคเดิม และหากเป็นการคุยปกติให้คุยรับเรื่องทั่วไปอย่างเป็นธรรมชาติก่อน`,
+    `คำสั่งตอบ: อ่านเจตนาและอารมณ์มนุษย์ให้ทะลุ ตอบภาษาไทยให้ตรงประเด็น อ่อนโยน สดใส กระชับ ไม่ซ้ำคำถามหรือประโยคเดิม และหากเป็นการคุยปกติให้คุยรับเรื่องทั่วไปอย่างเป็นธรรมชาติก่อน`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -685,7 +699,7 @@ function sanitizeReply(raw: string): string {
   if (!txt) return '';
   if (/here's a thinking process/i.test(txt) || /^\s*\d+\.\s*\*\*analyze user input/i.test(txt)) return '';
   const thaiChars = (txt.match(/[\u0E00-\u0E7F]/g) || []).length;
-  if (thaiChars < 4) return '';
+  if (thaiChars < 3) return '';
   return txt;
 }
 
@@ -693,7 +707,7 @@ function shouldSaveTrainingSample(inputText: string, replyText: string): boolean
   const cleanIn = normalizeTyposForTriage(inputText);
   const cleanOut = stripUuid(replyText);
   if (!cleanIn || !cleanOut) return false;
-  if (cleanOut.length < 18) return false;
+  if (cleanOut.length < 12) return false;
   if (/สัญญาณขัดข้องชั่วคราว/.test(cleanOut)) return false;
   return true;
 }
@@ -794,46 +808,49 @@ async function fetchUserHistoryFromDb(targetUserId: string): Promise<Turn[]> {
 
 async function callSingleSpecialist(
   rKey: string,
-  model: string,
+  models: string[],
   roleName: string,
   systemPrompt: string,
   userPrompt: string,
   img?: string,
   maxTokens = 380
 ): Promise<SpecialistOutput | null> {
-  try {
-    const userContent = img
-      ? [
-          { type: 'text', text: `${systemPrompt}\n${userPrompt}` },
-          { type: 'image_url', image_url: { url: img } },
-        ]
-      : userPrompt;
+  const candidateModels = img ? ['google/gemma-3-27b-it:free', ...models] : models;
+  for (const model of candidateModels) {
+    try {
+      const userContent = img
+        ? [
+            { type: 'text', text: `${systemPrompt}\n${userPrompt}` },
+            { type: 'image_url', image_url: { url: img } },
+          ]
+        : userPrompt;
 
-    const r = await fetch(OPENROUTER_ENDPOINT, {
-      method: 'POST',
-      signal: AbortSignal.timeout(8000),
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${rKey}`,
-        'HTTP-Referer': 'https://global-health-app-seven.vercel.app',
-        'X-Title': 'G-LIFE Global Care',
-      },
-      body: JSON.stringify({
-        model,
-        messages: img
-          ? [{ role: 'user', content: userContent }]
-          : [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
-        temperature: 0.78,
-        max_tokens: maxTokens,
-      }),
-    });
+      const r = await fetch(OPENROUTER_ENDPOINT, {
+        method: 'POST',
+        signal: AbortSignal.timeout(9500),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${rKey}`,
+          'HTTP-Referer': 'https://global-health-app-seven.vercel.app',
+          'X-Title': 'G-LIFE Global Care',
+        },
+        body: JSON.stringify({
+          model,
+          messages: img
+            ? [{ role: 'user', content: userContent }]
+            : [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
+          temperature: 0.82,
+          max_tokens: maxTokens,
+        }),
+      });
 
-    const d = await r.json().catch(() => ({}));
-    const cleaned = sanitizeReply(String(d?.choices?.[0]?.message?.content || ''));
-    if (r.ok && cleaned) {
-      return { roleName, model, text: cleaned };
-    }
-  } catch {}
+      const d = await r.json().catch(() => ({}));
+      const cleaned = sanitizeReply(String(d?.choices?.[0]?.message?.content || ''));
+      if (r.ok && cleaned) {
+        return { roleName, model, text: cleaned };
+      }
+    } catch {}
+  }
   return null;
 }
 
@@ -875,9 +892,9 @@ async function runMultiAgentBrain(
     tasks.push(
       callSingleSpecialist(
         rKey,
-        img ? 'google/gemma-3-27b-it:free' : 'openrouter/free',
+        TEXT_MODELS_CHAIN,
         'สมองหลักมีมี่',
-        `${sys}\nทำหน้าที่เป็นสมองหลักของ "มีมี่" ที่รับอารมณ์ คุยเป็นเพื่อน คุยเรื่องทั่วไปก่อนเสมอเมื่อยังไม่มีอาการป่วย ไม่ตอบซ้ำคำเดิม และผูกบริบทของ${who}อย่างอ่อนโยน`,
+        `${sys}\nทำหน้าที่เป็นสมองหลักของ "มีมี่" ที่รับอารมณ์ เข้าใจเจตนาผู้พูด คุยเป็นเพื่อน คุยเรื่องทั่วไปก่อนเสมอเมื่อยังไม่มีอาการป่วย ไม่ตอบซ้ำคำเดิม และผูกบริบทของ${who}อย่างอ่อนโยน`,
         img
           ? `${focusedPrompt}\nหากมีรูปภาพ ให้ดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่พอกินได้ สิ่งที่ควรลด/เลี่ยง และปริมาณกะประมาณคร่าวๆ ตามบริบทสุขภาพ`
           : focusedPrompt,
@@ -890,7 +907,7 @@ async function runMultiAgentBrain(
       tasks.push(
         callSingleSpecialist(
           rKey,
-          'google/gemma-3-27b-it:free',
+          ['google/gemma-3-27b-it:free', 'openrouter/free'],
           'สายวางแผนดูแลและสิ่งแวดล้อม',
           `คุณคือผู้ช่วยตรวจสอบความรอบคอบด้านสุขภาพของ G-LIFE ช่วยเสริมจุดสำคัญสั้นๆ เฉพาะเรื่องการกิน การออกกำลังกาย สภาพอากาศ/สิ่งแวดล้อม หรือข้อควรระวังที่เข้ากับบริบทของ${who} โดยไม่วินิจฉัยโรคแทนแพทย์และไม่ซ้ำกับคำตอบหลัก`,
           focusedPrompt,
@@ -1004,8 +1021,8 @@ export async function POST(req: NextRequest) {
 ${voiceHint}
 หลักการ:
 1. คิดไว เข้าใจคน อ่อนโยน ปากไว หัวดี มองไว สมองดี แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
-2. คุยปกติเป็นเพื่อนก่อนเสมอเมื่อผู้ใช้อยากคุยทั่วไป เหงา ไม่มีเพื่อน คิดถึง หรือไม่ได้เอ่ยถึงอาการป่วย ไม่ต้องรอให้ป่วยถึงคุยกันได้ และไม่ยัดคำถามเรื่องปวด/ไข้ทันที
-3. ตอบรับด้วยความอบอุ่น สดใส ชวนคุยเรื่องอารมณ์ดีหรือเรื่องดีๆ ของวันนี้ ไม่ซ้ำคำเดิมติดกัน และผสานมุมมองการดูแลอย่างนุ่มนวลเมื่อถึงจังหวะที่เหมาะสม โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์`;
+2. คุยปกติเป็นเพื่อนก่อนเสมอเมื่อผู้ใช้อยากคุยทั่วไป เหงา ไม่มีเพื่อน คิดถึง งอน หรือไม่ได้เอ่ยถึงอาการป่วย ไม่ต้องรอให้ป่วยถึงคุยกันได้ และไม่ยัดคำถามเรื่องปวด/ไข้ทันที
+3. จับอารมณ์และความหมายให้ตรงประเด็น ตอบรับแบบอบอุ่น สดใส ชวนคุยเรื่องอารมณ์ดีหรือเรื่องดีๆ ของวันนี้ ไม่ซ้ำคำเดิมติดกัน และผสานมุมมองการดูแลอย่างนุ่มนวลเมื่อถึงจังหวะที่เหมาะสม โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์`;
 
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
     await logIotReadingIfPresent(lookupId || userId || '', iot, fullMsg);
