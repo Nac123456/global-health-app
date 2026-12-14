@@ -60,6 +60,19 @@ function normalizeTyposForTriage(raw: string): string {
   return t.replace(/\s+/g, ' ').trim();
 }
 
+function detectHumanMoodAndUrgency(cleanText: string): string {
+  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก|ทรุด/.test(cleanText)) {
+    return 'ฉุกเฉิน/ต้องเฝ้าระวังใกล้ชิดและปลอบประโลมให้ตั้งสติ';
+  }
+  if (/กลัว|กังวล|เครียด|ไม่ไหว|ท้อ|ปวดมาก|มากๆ|ไม่หาย/.test(cleanText)) {
+    return 'กังวลหรือปวดมาก ต้องการน้ำเสียงอ่อนโยน ปลอบใจ และชัดเจน';
+  }
+  if (/ทำไง|ทำยังไง|ควรทำไง|ต้องทำไง|ช่วยแนะนำ/.test(cleanText)) {
+    return 'ต้องการคำแนะนำวิธีปฏิบัติตัวที่เข้าใจง่ายและปลอดภัย';
+  }
+  return 'คุยทั่วไป/เล่าอาการ ต้องการความเข้าใจ เป็นกันเอง และซักต่ออย่างนุ่มนวล';
+}
+
 function formatHonorific(rawName: string): string {
   const n = stripUuid(rawName);
   if (!n || n === 'คุณ') return 'คุณพี่ก้อง';
@@ -198,6 +211,7 @@ function buildFocusedPrompt(
   const rawClean = stripUuid(rawMsg);
   const normalizedClean = normalizeTyposForTriage(rawMsg);
   const recentSymptom = findRecentSymptomFromHistory(hist, normalizedClean);
+  const moodNote = detectHumanMoodAndUrgency(normalizedClean);
   const recentTurns = (hist || [])
     .slice(-6)
     .map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${normalizeTyposForTriage(String(h.text || ''))}`)
@@ -214,6 +228,7 @@ function buildFocusedPrompt(
 
   return [
     `แผนกที่เลือก: ${dept}`,
+    `สภาพอารมณ์และความเร่งด่วนที่ AI ฝั่งเราจับได้: ${moodNote}`,
     recentSymptom ? `อาการ/บริบทล่าสุดที่กำลังติดตาม: ${recentSymptom}` : '',
     `ข้อความดิบที่พิมพ์: ${rawClean}`,
     `การแปลคำพิมพ์ผิด/เจตนาคำถาม: ${intentHint}`,
@@ -548,7 +563,7 @@ async function runMultiAgentBrain(
         rKey,
         img ? 'google/gemma-3-27b-it:free' : 'openrouter/free',
         'สายดูแลรายบุคคล',
-        `${sys}\nทำหน้าที่เป็น AI สายดูแลหลัก ตอบตรงประเด็น อ่อนโยน ผูกกับประวัติและบริบทของ${who}`,
+        `${sys}\nทำหน้าที่เป็น AI สายดูแลหลัก คิดไว อ่อนโยน ตอบตรงประเด็น ผูกกับประวัติและบริบทของ${who}`,
         img
           ? `${focusedPrompt}\nหากมีรูปภาพ ให้ดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่พอกินได้ สิ่งที่ควรลด/เลี่ยง และปริมาณกะประมาณคร่าวๆ ตามบริบทสุขภาพ`
           : focusedPrompt,
@@ -663,7 +678,7 @@ export async function POST(req: NextRequest) {
 
     const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและเพื่อนคู่คิดของ G-LIFE (ผู้ใช้เป้าหมาย: ${lookupId || who}, ชื่อเรียก: ${who}, หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept})
 หลักการ:
-1. คุยโต้ตอบแบบธรรมชาติ เป็นกันเอง แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
+1. คิดไว เข้าใจคน อ่อนโยน ปากไว หัวดี มองไว สมองดี แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
 2. ตอบตรงเรื่อง ไม่ยัดคำถามซ้ำๆ และผสานมุมมองการดูแลให้สอดคล้องกับประวัติและค่าตรวจวัดของ${who} โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์
 3. หากมีอาการฉุกเฉินรุนแรงให้เตือนให้รีบกดปุ่ม SOS หรือพบแพทย์ทันที`;
 
