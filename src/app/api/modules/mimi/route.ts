@@ -41,6 +41,25 @@ function stripUuid(raw: string): string {
     .trim();
 }
 
+function normalizeTyposForTriage(raw: string): string {
+  let t = stripUuid(raw);
+  if (!t) return '';
+
+  t = t
+    .replace(/ปสด\s*หัว|ปวดห้ว|ปวดหว|ปวดหัวๆ+/g, 'ปวดหัว')
+    .replace(/ปสด\s*คอ|ปวดค๊อ|ปวดคอๆ+/g, 'ปวดคอ')
+    .replace(/ปสด\s*ขา|ปวดข๊า|ปวดขาๆ+/g, 'ปวดขา')
+    .replace(/ปสด\s*ฟัน|ปวดฟ้น|ปวดฟันๆ+/g, 'ปวดฟัน')
+    .replace(/ปสด\s*หลัง|ปวดหล้ง|ปวดหลังๆ+/g, 'ปวดหลัง')
+    .replace(/ปสด\s*ท้อง|ปวดท๊อง|ปวดท้องๆ+/g, 'ปวดท้อง')
+    .replace(/ม่ายมีแรง|ไมมีแรง|ไม่มีแรว|อ่อนแรว|หมดแรว/g, 'ไม่มีแรง')
+    .replace(/เวียนห้ว|มึนห้ว|วิงเวียนๆ+/g, 'เวียนหัว')
+    .replace(/ทำงัย|ทำงาย|ทำงัยดี|ทำงายดี/g, 'ทำไง')
+    .replace(/ปวด{2,}/g, 'ปวด');
+
+  return t.replace(/\s+/g, ' ').trim();
+}
+
 function formatHonorific(rawName: string): string {
   const n = stripUuid(rawName);
   if (!n || n === 'คุณ') return 'คุณพี่ก้อง';
@@ -48,7 +67,7 @@ function formatHonorific(rawName: string): string {
 }
 
 function getEmergencyOnlyReply(rawMsg: string, who: string): { reply: string; provider: string } | null {
-  const m = rawMsg.replace(/\s+/g, ' ').trim();
+  const m = normalizeTyposForTriage(rawMsg);
   if (!m) return null;
 
   if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก/.test(m)) {
@@ -64,7 +83,7 @@ function getEmergencyOnlyReply(rawMsg: string, who: string): { reply: string; pr
 function findRecentSymptomFromHistory(hist: Turn[], currentClean: string): string {
   const userTurns = (hist || [])
     .filter((t) => t.sender === 'user' && t.text)
-    .map((t) => stripUuid(String(t.text || '')))
+    .map((t) => normalizeTyposForTriage(String(t.text || '')))
     .filter((t) => t && t !== currentClean && !/^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ต่อสิ|อ้าว)$/i.test(t));
 
   for (let i = userTurns.length - 1; i >= 0; i--) {
@@ -176,29 +195,30 @@ function buildFocusedPrompt(
   hist: Turn[],
   profileSummary: string
 ): string {
-  const clean = stripUuid(rawMsg);
-  const recentSymptom = findRecentSymptomFromHistory(hist, clean);
+  const rawClean = stripUuid(rawMsg);
+  const normalizedClean = normalizeTyposForTriage(rawMsg);
+  const recentSymptom = findRecentSymptomFromHistory(hist, normalizedClean);
   const recentTurns = (hist || [])
     .slice(-6)
-    .map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${stripUuid(String(h.text || ''))}`)
+    .map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${normalizeTyposForTriage(String(h.text || ''))}`)
     .filter(Boolean)
     .join('\n');
 
-  const intentHint = /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(clean)
+  const intentHint = /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(normalizedClean)
     ? `ผู้ใช้อ้างอิงจากประเด็นก่อนหน้า (${recentSymptom || 'อาการที่กำลังคุย'}) และถามวิธีปฏิบัติตัว/ดูแลเบื้องต้น`
-    : /^(?:[0-9]|10)(?:\s*\/\s*10)?$/.test(clean)
-    ? `ผู้ใช้ตอบระดับความรุนแรงของอาการ (${recentSymptom || 'อาการล่าสุด'}) คือ ${clean}`
-    : /^(?:[0-9]+\s*(?:วัน|ชม\.|ชั่วโมง|นาที|สัปดาห์|เดือน)|เมื่อวาน|เมื่อเช้า|เมื่อคืน|วันนี้)$/i.test(clean)
-    ? `ผู้ใช้ตอบระยะเวลาของอาการ (${recentSymptom || 'อาการล่าสุด'}) คือ ${clean}`
-    : `ผู้ใช้สื่อสารเรื่อง: ${clean}`;
+    : /^(?:[0-9]|10)(?:\s*\/\s*10)?$/.test(normalizedClean)
+    ? `ผู้ใช้ตอบระดับความรุนแรงของอาการ (${recentSymptom || 'อาการล่าสุด'}) คือ ${normalizedClean}`
+    : /^(?:[0-9]+\s*(?:วัน|ชม\.|ชั่วโมง|นาที|สัปดาห์|เดือน)|เมื่อวาน|เมื่อเช้า|เมื่อคืน|วันนี้)$/i.test(normalizedClean)
+    ? `ผู้ใช้ตอบระยะเวลาของอาการ (${recentSymptom || 'อาการล่าสุด'}) คือ ${normalizedClean}`
+    : `ผู้ใช้สื่อสารเรื่อง: ${normalizedClean}`;
 
   return [
     `แผนกที่เลือก: ${dept}`,
     recentSymptom ? `อาการ/บริบทล่าสุดที่กำลังติดตาม: ${recentSymptom}` : '',
-    `การแปลเจตนาคำถาม: ${intentHint}`,
+    `ข้อความดิบที่พิมพ์: ${rawClean}`,
+    `การแปลคำพิมพ์ผิด/เจตนาคำถาม: ${intentHint}`,
     profileSummary ? `บริบทผู้ป่วย/IoT/ประวัติ: ${profileSummary}` : '',
     recentTurns ? `บริบทการสนทนาล่าสุด:\n${recentTurns}` : '',
-    `ข้อความล่าสุดจาก${who}: ${clean}`,
     `คำสั่งตอบ: ตอบภาษาไทยให้ตรงประเด็น อ่อนโยน กระชับ และไม่ตอบซ้ำคำถามเดิม หากเป็นอาการหรือค่าตรวจวัดให้ช่วยซักจุดสำคัญต่อและให้คำแนะนำเบื้องต้นที่ปลอดภัย`,
   ]
     .filter(Boolean)
@@ -211,7 +231,7 @@ function buildTargetedSymptomFallback(
   dept: string,
   hist: Turn[] = []
 ): { reply: string; provider: string } {
-  const clean = stripUuid(rawMsg);
+  const clean = normalizeTyposForTriage(rawMsg);
   const prevContext = findRecentSymptomFromHistory(hist, clean);
   const combinedTopic = [prevContext, clean].filter(Boolean).join(' • ').slice(0, 70);
   const isSeverityOnly = /^(?:[0-9]|10)(?:\s*\/\s*10)?$/.test(clean);
@@ -243,6 +263,12 @@ function buildTargetedSymptomFallback(
   }
 
   if (isAskHowTo) {
+    if (/ปวดหัว|ปวดศีรษะ|เวียนหัว|มึนหัว/.test(prevContext)) {
+      return {
+        reply: `สำหรับอาการปวดหัวของ${who} เบื้องต้นแนะนำให้นั่งหรือนอนพักในห้องที่อากาศถ่ายเท ดื่มน้ำเปล่าจิบเรื่อยๆ หลีกเลี่ยงแสงจ้าหรือการจ้องจอนานๆ และประคบเย็นหรืออุ่นเบาๆ ที่หน้าผาก/ขมับตามที่สบายขึ้นนะคะ\n\n${who}ปวดตื้อๆ ทั้งหัว ปวดข้างเดียว หรือมีอาการคลื่นไส้ อาเจียน ตามัว หรือเวียนหัวร่วมด้วยไหมคะ`,
+        provider: `🩺 มีมี่ • คำแนะนำเบื้องต้น (${dept})`,
+      };
+    }
     if (/ปวดขา|ขา|เข่า|น่อง|สะโพก/.test(prevContext)) {
       return {
         reply: `สำหรับอาการปวดขาของ${who} เบื้องต้นแนะนำให้พักการใช้งานขาข้างที่ปวด หลีกเลี่ยงการยืนนานหรือยกของหนัก และลองประคบอุ่นหรือยกขาสูงเล็กน้อยเวลานั่งพักดูนะคะ\n\n${who}ปวดขาข้างไหนเป็นหลัก และมีอาการชา กล้ามเนื้อไม่มีแรง หรือปวดร้าวลงมาไหมคะ`,
@@ -277,6 +303,13 @@ function buildTargetedSymptomFallback(
     };
   }
 
+  if (/ปวดหัว|ปวดศีรษะ|เวียนหัว|มึนหัว|บ้านหมุน|ไมเกรน/.test(combinedTopic)) {
+    return {
+      reply: `มีมี่รับทราบว่า${who}มีอาการปวดหัว (${combinedTopic}) นะคะ แนะนำให้นั่งหรือนอนพักในที่อากาศถ่ายเท ดื่มน้ำเปล่าจิบเรื่อยๆ และหลีกเลี่ยงแสงจ้าหรือการลุกขึ้นเร็วๆ ค่ะ\n\nขอซักอาการเพิ่มหน่อยนะคะ:\n1. ปวดตื้อๆ ทั้งหัว ปวดข้างเดียว หรือรู้สึกบ้านหมุนตอนขยับตัวคะ\n2. เริ่มมีอาการมานานแค่ไหน และมีคลื่นไส้ อาเจียน หรือตามัวร่วมด้วยไหมคะ`,
+      provider: `🩺 มีมี่ • ซักอาการ (${dept})`,
+    };
+  }
+
   if (/ปวดขา|ขา|เข่า|น่อง|สะโพก/.test(combinedTopic)) {
     return {
       reply: `มีมี่รับทราบว่า${who}มีอาการเกี่ยวกับขา (${combinedTopic}) นะคะ ลองพักการลงน้ำหนักที่ขาข้างนั้นและสังเกตดูว่าปวดตึงหรือปวดจี๊ดตรงจุดไหนค่ะ\n\nขอซักเพิ่มหน่อยนะคะว่าปวดขาข้างซ้ายหรือขวา ตรงเข่า น่อง หรือสะโพก และมีอาการชา บวม หรือกล้ามเนื้อไม่มีแรงร่วมด้วยไหมคะ`,
@@ -287,13 +320,6 @@ function buildTargetedSymptomFallback(
   if (/ปวดคอ|ต้นคอ|บ่า|ไหล่|คอเคล็ด|คอแข็ง/.test(combinedTopic)) {
     return {
       reply: `มีมี่รับทราบว่า${who}มีอาการปวดคอ (${combinedTopic}) นะคะ ลองขยับคอช้าๆ และประคบอุ่นเบาๆ บริเวณต้นคอหรือบ่าดูก่อนนะคะ ถ้าปวดมากให้พักการก้มหน้าหรือนั่งจอนานๆ ค่ะ\n\nขอซักอาการเพิ่มหน่อยนะคะ:\n1. ปวดตรงกลางต้นคอ หรือร้าวไปที่บ่า ไหล่ หรือแขนข้างไหนไหมคะ\n2. เริ่มปวดมานานแค่ไหน ระดับความปวดประมาณเท่าไหร่ และมีอาการชาหรือมึนหัวร่วมด้วยไหมคะ`,
-      provider: `🩺 มีมี่ • ซักอาการ (${dept})`,
-    };
-  }
-
-  if (/ปวดหัว|ปวดศีรษะ|เวียนหัว|มึนหัว|บ้านหมุน|ไมเกรน/.test(combinedTopic)) {
-    return {
-      reply: `มีมี่รับทราบว่า${who}มีอาการทางศีรษะหรือเวียนหัว (${combinedTopic}) นะคะ แนะนำให้นั่งหรือนอนพักในที่อากาศถ่ายเท ดื่มน้ำเปล่าจิบเรื่อยๆ และหลีกเลี่ยงแสงจ้าหรือการลุกขึ้นเร็วๆ ค่ะ\n\nขอซักอาการเพิ่มหน่อยนะคะ:\n1. ปวดตื้อๆ ทั้งหัว ปวดข้างเดียว หรือรู้สึกบ้านหมุนตอนขยับตัวคะ\n2. เริ่มมีอาการมานานแค่ไหน และมีคลื่นไส้ อาเจียน หรือตามัวร่วมด้วยไหมคะ`,
       provider: `🩺 มีมี่ • ซักอาการ (${dept})`,
     };
   }
@@ -349,7 +375,7 @@ function sanitizeReply(raw: string): string {
 }
 
 function shouldSaveTrainingSample(inputText: string, replyText: string): boolean {
-  const cleanIn = stripUuid(inputText);
+  const cleanIn = normalizeTyposForTriage(inputText);
   const cleanOut = stripUuid(replyText);
   if (!cleanIn || !cleanOut) return false;
   if (cleanOut.length < 18) return false;
