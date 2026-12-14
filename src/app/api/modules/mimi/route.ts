@@ -69,12 +69,104 @@ function findRecentSymptomFromHistory(hist: Turn[], currentClean: string): strin
 
   for (let i = userTurns.length - 1; i >= 0; i--) {
     const candidate = userTurns[i];
-    if (/ปวดฟัน|เสียวฟัน|ปวดเหงือก|เหงือกบวม|ฟันผุ|ฟันโยก|ปวดขา|ขา|เข่า|น่อง|สะโพก|ปวดคอ|ต้นคอ|บ่า|ไหล่|ปวดหัว|เวียนหัว|มีไข้|ตัวร้อน|ไอ|เจ็บคอ|ปวดท้อง|จุกเสียด|ปวดหลัง|ปวดเอว|ปวดเมื่อย|ไม่มีแรง|อ่อนแรง|ปวด/.test(candidate)) {
+    if (/ปวดฟัน|เสียวฟัน|ปวดเหงือก|เหงือกบวม|ฟันผุ|ฟันโยก|ปวดขา|ขา|เข่า|น่อง|สะโพก|ปวดคอ|ต้นคอ|บ่า|ไหล่|ปวดหัว|เวียนหัว|มีไข้|ตัวร้อน|ไอ|เจ็บคอ|ปวดท้อง|จุกเสียด|ปวดหลัง|ปวดเอว|ปวดเมื่อย|ไม่มีแรง|อ่อนแรง|ความดัน|ชีพจร|iot|ปวด/.test(candidate)) {
       return candidate;
     }
   }
 
   return userTurns[userTurns.length - 1] || '';
+}
+
+async function fetchPatientContextFromDb(targetUserId: string): Promise<string> {
+  if (!targetUserId) return '';
+  const summaryParts: string[] = [];
+
+  try {
+    const { data: prof } = await supabaseAdmin
+      .from('glife_patient_profiles')
+      .select('chronic_conditions, allergies, current_medications, care_summary')
+      .eq('user_id', targetUserId)
+      .maybeSingle();
+
+    if (prof) {
+      const p = prof as {
+        chronic_conditions?: string[] | null;
+        allergies?: string[] | null;
+        current_medications?: string[] | null;
+        care_summary?: string | null;
+      };
+      if (Array.isArray(p.chronic_conditions) && p.chronic_conditions.length) {
+        summaryParts.push(`โรคประจำตัว: ${p.chronic_conditions.join(', ')}`);
+      }
+      if (Array.isArray(p.allergies) && p.allergies.length) {
+        summaryParts.push(`แพ้ยา/แพ้อาหาร: ${p.allergies.join(', ')}`);
+      }
+      if (Array.isArray(p.current_medications) && p.current_medications.length) {
+        summaryParts.push(`ยาที่ใช้: ${p.current_medications.join(', ')}`);
+      }
+      if (p.care_summary) {
+        summaryParts.push(`แผนดูแล: ${p.care_summary}`);
+      }
+    }
+  } catch {}
+
+  try {
+    const { data: vitals } = await supabaseAdmin
+      .from('glife_iot_vitals_logs')
+      .select('device_type, systolic, diastolic, pulse_bpm, spo2_percent, temperature_c, raw_reading, measured_at')
+      .eq('user_id', targetUserId)
+      .order('measured_at', { ascending: false })
+      .limit(3);
+
+    if (Array.isArray(vitals) && vitals.length) {
+      const vText = vitals
+        .map((v: {
+          device_type?: string | null;
+          systolic?: number | null;
+          diastolic?: number | null;
+          pulse_bpm?: number | null;
+          spo2_percent?: number | null;
+          temperature_c?: number | null;
+          raw_reading?: string | null;
+        }) => {
+          if (v.raw_reading) return v.raw_reading;
+          const items: string[] = [];
+          if (v.systolic || v.diastolic) items.push(`BP ${v.systolic || '-'}/${v.diastolic || '-'}`);
+          if (v.pulse_bpm) items.push(`ชีพจร ${v.pulse_bpm}`);
+          if (v.spo2_percent) items.push(`SpO2 ${v.spo2_percent}%`);
+          if (v.temperature_c) items.push(`อุณหภูมิ ${v.temperature_c}C`);
+          return `${v.device_type || 'IoT'}: ${items.join(', ')}`;
+        })
+        .filter(Boolean)
+        .join(' | ');
+      if (vText) summaryParts.push(`ค่าตรวจวัด/IoT ล่าสุด: ${vText}`);
+    }
+  } catch {}
+
+  return summaryParts.join(' ; ');
+}
+
+async function logIotReadingIfPresent(targetUserId: string, iotReading: string, rawMsg: string) {
+  const sourceText = iotReading || (/ความดัน|ชีพจร|sys|dia|iot/i.test(rawMsg) ? rawMsg : '');
+  if (!sourceText) return;
+
+  const bpMatch = sourceText.match(/(\d{2,3})\s*\/\s*(\d{2,3})/);
+  const pulseMatch = sourceText.match(/ชีพจร\s*(\d{2,3})|pulse\s*(\d{2,3})/i);
+  const sysVal = bpMatch ? Number(bpMatch[1]) : null;
+  const diaVal = bpMatch ? Number(bpMatch[2]) : null;
+  const pulseVal = pulseMatch ? Number(pulseMatch[1] || pulseMatch[2]) : null;
+
+  try {
+    await supabaseAdmin.from('glife_iot_vitals_logs').insert({
+      user_id: targetUserId || 'guest',
+      device_type: bpMatch ? 'bp_monitor' : 'iot_sensor',
+      systolic: sysVal,
+      diastolic: diaVal,
+      pulse_bpm: pulseVal,
+      raw_reading: sourceText.slice(0, 180),
+      measured_at: new Date().toISOString(),
+    });
+  } catch {}
 }
 
 function buildFocusedPrompt(
@@ -104,10 +196,10 @@ function buildFocusedPrompt(
     `แผนกที่เลือก: ${dept}`,
     recentSymptom ? `อาการ/บริบทล่าสุดที่กำลังติดตาม: ${recentSymptom}` : '',
     `การแปลเจตนาคำถาม: ${intentHint}`,
-    profileSummary ? `บริบทสุขภาพเพิ่มเติม: ${profileSummary}` : '',
+    profileSummary ? `บริบทผู้ป่วย/IoT/ประวัติ: ${profileSummary}` : '',
     recentTurns ? `บริบทการสนทนาล่าสุด:\n${recentTurns}` : '',
     `ข้อความล่าสุดจาก${who}: ${clean}`,
-    `คำสั่งตอบ: ตอบภาษาไทยให้ตรงประเด็น อ่อนโยน กระชับ และไม่ตอบซ้ำคำถามเดิม หากเป็นอาการให้ช่วยซักจุดสำคัญต่อและให้คำแนะนำเบื้องต้นที่ปลอดภัย`,
+    `คำสั่งตอบ: ตอบภาษาไทยให้ตรงประเด็น อ่อนโยน กระชับ และไม่ตอบซ้ำคำถามเดิม หากเป็นอาการหรือค่าตรวจวัดให้ช่วยซักจุดสำคัญต่อและให้คำแนะนำเบื้องต้นที่ปลอดภัย`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -125,6 +217,13 @@ function buildTargetedSymptomFallback(
   const isSeverityOnly = /^(?:[0-9]|10)(?:\s*\/\s*10)?$/.test(clean);
   const isDurationOnly = /^(?:[0-9]+\s*(?:วัน|ชม\.|ชั่วโมง|นาที|สัปดาห์|เดือน)|เมื่อวาน|เมื่อเช้า|เมื่อคืน|วันนี้)$/i.test(clean);
   const isAskHowTo = /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(clean);
+
+  if (/ความดัน|ชีพจร|sys|dia|iot/i.test(clean)) {
+    return {
+      reply: `มีมี่รับค่าตรวจวัด/IoT (${clean.slice(0, 60)}) ของ${who}แล้วนะคะ แนะนำให้นั่งพักนิ่งๆ 5–10 นาที หายใจเข้าออกลึกๆ ช้าๆ และหลีกเลี่ยงคาเฟอีนหรือความเครียดชั่วคราวค่ะ\n\nขอถามเพิ่มหน่อยนะคะว่าตอนวัดค่า${who}นั่งพักก่อนวัดไหมคะ และมีอาการปวดหัว เวียนหัว ใจสั่น หรือแน่นหน้าอกร่วมด้วยไหมคะ`,
+      provider: `📡 มีมี่ • ประเมินค่า IoT/ความดัน (${dept})`,
+    };
+  }
 
   if (/ปวดฟัน|เสียวฟัน|ปวดเหงือก|เหงือกบวม|ฟันผุ|ฟันโยก/.test(clean) || (isAskHowTo && /ปวดฟัน|เสียวฟัน|ปวดเหงือก|เหงือกบวม|ฟันผุ|ฟันโยก/.test(prevContext))) {
     return {
@@ -432,7 +531,7 @@ async function runMultiAgentBrain(
       )
     );
 
-    if (isReviewRequest || Boolean(profileSummary) || /กิน|อาหาร|ออกกำลังกาย|อากาศ|ฝุ่น|ร้อน|โรค|รักษา/.test(msg)) {
+    if (isReviewRequest || Boolean(profileSummary) || /กิน|อาหาร|ออกกำลังกาย|อากาศ|ฝุ่น|ร้อน|โรค|รักษา|ความดัน|iot/i.test(msg)) {
       tasks.push(
         callSingleSpecialist(
           rKey,
@@ -504,9 +603,13 @@ export async function POST(req: NextRequest) {
     const profile = body.healthProfile && typeof body.healthProfile === 'object'
       ? (body.healthProfile as UserHealthProfile)
       : undefined;
+    const dbPatientContext = lookupId ? await fetchPatientContextFromDb(lookupId) : '';
     const cannabisSafetyNote = buildCannabisContextNote(String(body.message || ''));
     const gentlePivotNote = buildGentleCarePivotNote(String(body.message || ''), String(body.relationRole || body.role || ''));
-    const profileSummary = buildProfileSummary(profile, [healthContext, cannabisSafetyNote, gentlePivotNote].filter(Boolean).join(' | '));
+    const profileSummary = buildProfileSummary(
+      profile,
+      [dbPatientContext, healthContext, cannabisSafetyNote, gentlePivotNote].filter(Boolean).join(' | ')
+    );
     const dept = body.department ? String(body.department).trim() : 'ทั่วไป';
     const role = body.relationRole ? String(body.relationRole).trim() : 'friend';
     const threadTitle = body.threadTitle ? String(body.threadTitle).trim() : 'มีมี่ • พี่ก้องมาแล้ว';
@@ -535,10 +638,11 @@ export async function POST(req: NextRequest) {
     const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและเพื่อนคู่คิดของ G-LIFE (ผู้ใช้เป้าหมาย: ${lookupId || who}, ชื่อเรียก: ${who}, หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept})
 หลักการ:
 1. คุยโต้ตอบแบบธรรมชาติ เป็นกันเอง แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
-2. ตอบตรงเรื่อง ไม่ยัดคำถามซ้ำๆ และผสานมุมมองการดูแลให้สอดคล้องกับประวัติของ${who} โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์
+2. ตอบตรงเรื่อง ไม่ยัดคำถามซ้ำๆ และผสานมุมมองการดูแลให้สอดคล้องกับประวัติและค่าตรวจวัดของ${who} โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์
 3. หากมีอาการฉุกเฉินรุนแรงให้เตือนให้รีบกดปุ่ม SOS หรือพบแพทย์ทันที`;
 
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
+    await logIotReadingIfPresent(lookupId || userId || '', iot, fullMsg);
     const ai = await runMultiAgentBrain(sys, fullMsg, who, dept, img, combinedHistory, profileSummary, isReviewRequest);
 
     if (shouldSaveTrainingSample(fullMsg, ai.reply)) {
