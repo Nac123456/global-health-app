@@ -31,13 +31,14 @@ const AWAY_REMINDER_EN =
   "P'Kong, are you checking another tab or taking a quick break? Mimi is waiting for you right here on our app—come back and chat or check in anytime!";
 
 function formatProviderBadge(rawProvider: string | undefined, lang: UiLang): string {
-  const p = String(rawProvider || '').trim();
   if (lang === 'en') {
+    const p = String(rawProvider || '').trim();
     if (!p || p === 'มีมี่') return 'MIMI';
     if (p === 'มีมี่ AI') return 'MIMI AI';
     if (p === 'มีมี่ • วิเคราะห์ต่อเนื่อง') return 'MIMI • Continuous Care';
     return p.replace(/มีมี่/g, 'MIMI');
   }
+  const p = String(rawProvider || '').trim();
   return p || 'มีมี่';
 }
 
@@ -674,6 +675,28 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => {
+                  const langNow = detectPageLanguage();
+                  const testMsg = langNow === 'en' ? AWAY_REMINDER_EN : AWAY_REMINDER_TH;
+                  setAwayReminder(testMsg);
+                  try {
+                    if ('Notification' in window) {
+                      const fire = () => {
+                        new Notification(langNow === 'en' ? 'Mimi • G-LIFE App' : 'มีมี่ • กลับมาที่แอปของเรานะคะ', {
+                          body: testMsg,
+                        });
+                      };
+                      if (Notification.permission === 'granted') fire();
+                      else Notification.requestPermission().then((p) => { if (p === 'granted') fire(); }).catch(() => {});
+                    }
+                  } catch {}
+                }}
+                className="px-2.5 py-1 rounded-full bg-amber-100 border border-amber-300 font-semibold text-amber-950 hover:bg-amber-200"
+              >
+                {uiLang === 'en' ? 'Test Popup' : 'ทดสอบเด้งเตือน'}
+              </button>
+              <button
+                type="button"
                 onClick={() => speakMsg('away-reminder', awayReminder)}
                 className="px-2.5 py-1 rounded-full bg-white border border-amber-300 font-semibold text-amber-900 hover:bg-amber-100"
               >
@@ -1091,5 +1114,6 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
     </GlifeModuleTemplate>
   );
 }
+
 
 
