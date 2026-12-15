@@ -19,6 +19,16 @@ export interface ProactiveFollowUp {
   urgentHint?: string;
 }
 
+function resolvePreferredName(rawName?: string): string {
+  const cleaned = String(rawName || '')
+    .replace(/^คุณ(?=พี่)/, '')
+    .trim();
+  if (!cleaned || cleaned === 'คุณ' || /^kong$/i.test(cleaned) || /^คุณพี่ก้อง$/i.test(cleaned)) {
+    return 'พี่ก้อง';
+  }
+  return cleaned;
+}
+
 function normalizeThaiQuery(raw: string): string {
   return raw
     .trim()
@@ -40,7 +50,9 @@ function dedupeQuestions(questions: string[], normalizedText: string): string[] 
     if (!key || seen.has(key)) continue;
 
     // หากผู้ใช้บอกระยะเวลาหรือตัวเลขมาแล้ว ให้ลดคำถามซ้ำเรื่องเวลา/อุณหภูมิ/ค่าที่บอกแล้ว
-    const mentionsDuration = /(กี่นาที|กี่ชั่วโมง|กี่วัน|มานาน|ตั้งแต่เมื่อไหร่|เมื่อเช้า|เมื่อคืน)/.test(normalizedText);
+    const mentionsDuration = /(กี่นาที|กี่ชั่วโมง|กี่วัน|มานาน|ตั้งแต่เมื่อไหร่|เมื่อเช้า|เมื่อคืน)/.test(
+      normalizedText,
+    );
     const mentionsTemp = /(องศา|ปรอท|วัดไข้|ไข้\s*\d)/.test(normalizedText);
     if (mentionsDuration && /เริ่มเป็นตอนไหน|มานานกี่/.test(key)) continue;
     if (mentionsTemp && /วัดอุณหภูมิ/.test(key)) continue;
@@ -56,7 +68,7 @@ export function analyzeProactiveSymptom(text: string, userName: string): Proacti
   const q = normalizeThaiQuery(text);
   if (!q) return null;
 
-  const safeName = userName?.trim() || 'คุณ';
+  const safeName = resolvePreferredName(userName);
 
   // 1. ภาวะฉุกเฉินรุนแรง / สัญญาณอันตรายเฉียบพลัน
   if (
@@ -161,8 +173,13 @@ export function analyzeProactiveSymptom(text: string, userName: string): Proacti
     };
   }
 
-  // 5. กล้ามเนื้อ กระดูก ข้อ และผู้ดูแล / ผู้ป่วยติดเตียง
+  // 5. กล้ามเนื้อ กระดูก ข้อ (รวมปวดคอ ต้นคอ บ่า ไหล่ หลัง เอว เข่า) และผู้ดูแล / ผู้ป่วยติดเตียง
   if (
+    q.includes('ปวดคอ') ||
+    q.includes('ตึงคอ') ||
+    q.includes('ต้นคอ') ||
+    q.includes('บ่า') ||
+    q.includes('ไหล่') ||
     q.includes('ปวดหลัง') ||
     q.includes('ปวดเอว') ||
     q.includes('ปวดเข่า') ||
@@ -173,17 +190,17 @@ export function analyzeProactiveSymptom(text: string, userName: string): Proacti
   ) {
     return {
       department: 'msk_caregiver',
-      headline: `มีมี่ช่วยซักเรื่องการเคลื่อนไหวและอาการปวดเมื่อยให้ต่อนะคะ ${safeName}`,
+      headline: `มีมี่ช่วยซักเรื่องการเคลื่อนไหวและอาการปวดตึงให้ต่อนะคะ ${safeName}`,
       questions: dedupeQuestions(
         [
-          'ปวดหรือตึงบริเวณไหนเป็นพิเศษคะ และอาการเริ่มเป็นตอนไหน?',
+          'ปวดหรือตึงบริเวณไหนเป็นพิเศษคะ (เช่น ต้นคอ บ่า ไหล่ หลัง เอว หรือเข่า) และอาการเริ่มเป็นตอนไหน?',
           'มีอาการชา แปล๊บ หรือร้าวลงแขน/ขา รวมถึงข้อบวมแดงร้อนไหมคะ?',
           'หากเป็นการดูแลผู้ป่วยติดเตียง ตอนนี้มีการพลิกตัวและตรวจผิวหนังตามจุดกดทับสม่ำเสมอไหมคะ?',
         ],
         q,
       ),
       careTips: [
-        'หลีกเลี่ยงการยกของหนักหรือบิดตัวแรง และจัดท่านั่ง/ท่านอนให้รองรับสรีระอย่างเหมาะสมค่ะ',
+        'พักการก้มหน้าหรือนั่งจอนาน ๆ ขยับคอและไหล่ช้า ๆ เบา ๆ ประคบอุ่นบริเวณที่ตึง และหลีกเลี่ยงการยกของหนักหรือบิดตัวแรงค่ะ',
       ],
     };
   }
@@ -271,7 +288,7 @@ export function analyzeProactiveSymptom(text: string, userName: string): Proacti
 }
 
 export function buildNudgeMessage(userName: string, nudgeCount: number): string {
-  const safeName = userName?.trim() || 'คุณ';
+  const safeName = resolvePreferredName(userName);
   const nudges = [
     `สะกิดเบา ๆ นะคะ ${safeName} — ตอนนี้เป็นยังไงบ้าง พักผ่อนหรือดื่มน้ำบ้างหรือยังคะ?`,
     `ทักมาสะกิดถามไถ่นะคะ ${safeName} มีอาการอะไรอยากให้มีมี่ช่วยเช็กหรือคุยระบายไหม?`,
