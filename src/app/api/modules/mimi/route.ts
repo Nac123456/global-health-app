@@ -640,7 +640,8 @@ function buildFocusedPrompt(
   awayDays: number,
   learnedExamples: string,
   hasImage = false,
-  lang: ReplyLang = 'th'
+  lang: ReplyLang = 'th',
+  targetLocale = 'th-TH'
 ): string {
   const rawClean = stripUuid(rawMsg);
   const normalizedClean = normalizeTyposForTriage(rawMsg);
@@ -675,14 +676,20 @@ function buildFocusedPrompt(
     ? `ผู้ใช้ตอบระยะเวลาของอาการ (${recentSymptom || 'อาการล่าสุด'}) คือ ${normalizedClean}`
     : `ผู้ใช้สื่อสารเรื่อง: ${normalizedClean}`;
 
-  const langInstruction =
-    lang === 'en'
+  const normalizedLocale = String(targetLocale || '').trim() || (lang === 'en' ? 'en-US' : 'th-TH');
+  const isNonThOrEnLocale =
+    !/^(th|en)(-[a-z0-9-]+)?$/i.test(normalizedLocale) &&
+    !['ไทย', 'thb', 'english', 'usd'].includes(normalizedLocale.toLowerCase());
+
+  const langInstruction = isNonThOrEnLocale
+    ? `Respond primarily in the language matching the user's device/selected locale ("${normalizedLocale}") while keeping the user address "${who}" intact (do not prefix "${who}" with "คุณ") and addressing yourself as "มีมี่".`
+    : lang === 'en'
       ? `Respond primarily in natural, warm, caring English while keeping the user address "${who}" intact (do not prefix "${who}" with "คุณ").`
       : `ต้องตอบเป็นภาษาไทยเท่านั้น ห้ามตอบเป็นภาษาอังกฤษล้วน ให้ตอบตรงประเด็น อ่อนโยน สดใส กระชับ ไม่ซ้ำคำถามหรือประโยคเดิม และเรียก "${who}" โดยตรง`;
 
   return [
     `แผนกที่เลือก: ${dept}`,
-    `ภาษาที่ผู้ใช้เลือกบนหน้าจอ: ${lang === 'en' ? 'English (en)' : 'ไทย (th)'}`,
+    `ภาษาที่ผู้ใช้เลือกบนหน้าจอ: ${lang === 'en' ? 'English (en)' : 'ไทย (th)'} (รหัสภาษาของเครื่อง/ผู้ใช้: ${normalizedLocale})`,
     voiceHint,
     `สภาพอารมณ์และความเร่งด่วนที่ AI จับได้: ${moodNote}`,
     recentSymptom ? `อาการบริบทที่ควรติดตามต่อเนื่อง: ${recentSymptom}` : '',
@@ -1098,7 +1105,8 @@ async function runMultiAgentBrain(
   awayDays = 0,
   learnedExamples = '',
   healthContext = '',
-  lang: ReplyLang = 'th'
+  lang: ReplyLang = 'th',
+  targetLocale = 'th-TH'
 ): Promise<{ reply: string; provider: string }> {
   if (!img) {
     const emergency = getEmergencyOnlyReply(msg, who, lang);
@@ -1116,7 +1124,8 @@ async function runMultiAgentBrain(
     awayDays,
     learnedExamples,
     Boolean(img),
-    lang
+    lang,
+    targetLocale
   );
   const casualMode = !img && isAffectionOrCasualChat(normalizeTyposForTriage(msg), false);
 
@@ -1219,6 +1228,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
+    const targetLocale = resolveTargetLocale(body as Record<string, unknown>);
     const replyLang = resolveReplyLang(body as Record<string, unknown>);
     const action = body?.action ? String(body.action).trim() : 'chat';
     const targetUserId = body?.targetUserId ? String(body.targetUserId).trim() : '';
@@ -1317,7 +1327,8 @@ ${voiceHint}
       awayDays,
       learnedExamples,
       healthContext,
-      replyLang
+      replyLang,
+      targetLocale
     );
 
     const cleanReply = cleanHonorificText(ai.reply, who);
@@ -1379,4 +1390,5 @@ ${voiceHint}
     );
   }
 }
+
 
