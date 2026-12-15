@@ -30,6 +30,17 @@ const AWAY_REMINDER_TH =
 const AWAY_REMINDER_EN =
   "P'Kong, are you checking another app or continuing work? Mimi is right here waiting—don't forget to rest your eyes, sip some water, and come back to check your symptoms with Mimi.";
 
+function formatProviderBadge(rawProvider: string | undefined, lang: UiLang): string {
+  const p = String(rawProvider || '').trim();
+  if (lang === 'en') {
+    if (!p || p === 'มีมี่') return 'MIMI';
+    if (p === 'มีมี่ AI') return 'MIMI AI';
+    if (p === 'มีมี่ • วิเคราะห์ต่อเนื่อง') return 'MIMI • Continuous Care';
+    return p.replace(/มีมี่/g, 'MIMI');
+  }
+  return p || 'มีมี่';
+}
+
 function sanitizeDisplayName(rawName?: string): string {
   const cleaned = String(rawName || '')
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '')
@@ -1071,3 +1082,4 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
     </GlifeModuleTemplate>
   );
 }
+
