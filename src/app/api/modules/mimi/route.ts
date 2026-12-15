@@ -56,15 +56,23 @@ const TEXT_MODELS_CHAIN = [
   'meta-llama/llama-3.3-70b-instruct:free',
 ];
 
+function resolveTargetLocale(body: Record<string, unknown>): string {
+  const savedUserLang = String(body?.savedUserLang || '').trim();
+  const deviceLocale = String(body?.deviceLocale || '').trim();
+  const locale = String(body?.locale || '').trim();
+  const language = String(body?.language || '').trim();
+  return savedUserLang || deviceLocale || locale || language || 'th-TH';
+}
+
 function resolveReplyLang(body: Record<string, unknown>): ReplyLang {
-  const raw = String(body?.language || body?.locale || '').trim().toLowerCase();
+  const raw = resolveTargetLocale(body).toLowerCase();
   if (raw === 'th' || raw.startsWith('th-') || raw.includes('ไทย') || raw.includes('thb')) {
     return 'th';
   }
   if (raw === 'en' || raw.startsWith('en-') || raw.includes('english') || raw.includes('usd')) {
     return 'en';
   }
-  return 'th';
+  return 'en';
 }
 
 function stripUuid(raw: string): string {
@@ -1371,3 +1379,4 @@ ${voiceHint}
     );
   }
 }
+

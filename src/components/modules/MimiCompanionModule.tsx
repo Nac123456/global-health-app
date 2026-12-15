@@ -577,6 +577,8 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
           userName: friendlyName,
           language: activeLang,
           locale: activeLang === 'en' ? 'en-US' : 'th-TH',
+          deviceLocale: getDeviceSystemLocale(),
+          savedUserLang: getSavedUserLanguage(),
           message: effectiveText,
           imageBase64: img,
           iotReading: iotPayload,
@@ -1160,6 +1162,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
     </GlifeModuleTemplate>
   );
 }
+
 
 
 
