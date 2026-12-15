@@ -915,7 +915,8 @@ function sanitizeReply(raw: string, who = 'พี่ก้อง', lang: ReplyLa
     return txt;
   }
   const thaiChars = (txt.match(/[\u0E00-\u0E7F]/g) || []).length;
-  if (thaiChars < 3) return '';
+  const latinChars = (txt.match(/[a-zA-Z]/g) || []).length;
+  if (thaiChars < 4 || latinChars > thaiChars) return '';
   return txt;
 }
 
