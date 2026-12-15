@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { encryptForVault, decryptFromVault } from '@/lib/glife-vault';
 
 type Turn = { sender: string; text: string; createdAt?: string; provider?: string };
+type ReplyLang = 'th' | 'en';
 
 type UserHealthProfile = {
   userId?: string;
@@ -55,6 +56,14 @@ const TEXT_MODELS_CHAIN = [
   'meta-llama/llama-3.3-70b-instruct:free',
 ];
 
+function resolveReplyLang(body: Record<string, unknown>): ReplyLang {
+  const raw = String(body?.language || body?.locale || '').trim().toLowerCase();
+  if (raw.startsWith('en') || raw.includes('english') || raw.includes('usd')) {
+    return 'en';
+  }
+  return 'th';
+}
+
 function stripUuid(raw: string): string {
   return String(raw || '')
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '')
@@ -87,7 +96,7 @@ function normalizeTyposForTriage(raw: string): string {
 function isGreetingOrNameOnly(cleanText: string): boolean {
   const t = cleanText.trim();
   if (!t) return true;
-  return /^(สวัสดี|ทัก|หวัดดี|ดีจ้า|ดีค่ะ|มีมี|มี่|มี่โดเรมี่|โดเรมี|เปิดแอปกลับมาแล้ววันนี้สวัสดีค่ะ|หวัดดีค่ะหายไปเลย|ทักนะ)(\s*(ค่ะ|คะ|นะ|จ้า|พี่ก้อง|มีมี่))*$/i.test(
+  return /^(สวัสดี|ทัก|หวัดดี|ดีจ้า|ดีค่ะ|มีมี|มี่|มี่โดเรมี่|โดเรมี|เปิดแอปกลับมาแล้ววันนี้สวัสดีค่ะ|หวัดดีค่ะหายไปเลย|ทักนะ|hi|hello|hey)(\s*(ค่ะ|คะ|นะ|จ้า|พี่ก้อง|มีมี่|mimi))*$/i.test(
     t
   );
 }
@@ -96,7 +105,7 @@ function hasExplicitHealthOrSymptomCue(cleanText: string): boolean {
   const t = cleanText.trim();
   if (!t) return false;
   if (/ไม่มีไข้|ไม่เป็นไข้|ไข้ลดแล้ว|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ไม่มีอาการ/.test(t)) return false;
-  return /ปวด|ไข้|ตัวร้อน|ไอ|เจ็บคอ|คัดจมูก|น้ำมูก|เวียนหัว|มึนหัว|บ้านหมุน|ไม่มีแรง|อ่อนแรง|ชา|บวม|ผื่น|คัน|คลื่นไส้|อาเจียน|ท้องเสีย|ถ่ายเหลว|แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|ความดัน|ชีพจร|น้ำตาล|ออกซิเจน|ค่าน้ำตาล|ค่าความดัน|iot|วัดค่า|กินยา|ทายา|หมอ|พยาบาล|โรงพยาบาล|อาหาร|กิน|ของทอด|ของมัน|หวาน|เค็ม|วิเคราะห์/i.test(
+  return /ปวด|ไข้|ตัวร้อน|ไอ|เจ็บคอ|คัดจมูก|น้ำมูก|เวียนหัว|มึนหัว|บ้านหมุน|ไม่มีแรง|อ่อนแรง|ชา|บวม|ผื่น|คัน|คลื่นไส้|อาเจียน|ท้องเสีย|ถ่ายเหลว|แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|ความดัน|ชีพจร|น้ำตาล|ออกซิเจน|ค่าน้ำตาล|ค่าความดัน|iot|วัดค่า|กินยา|ทายา|หมอ|พยาบาล|โรงพยาบาล|อาหาร|กิน|ของทอด|ของมัน|หวาน|เค็ม|วิเคราะห์|neck|pain|ache|fever|dizzy|headache|chest|bp|blood pressure|food|eat/i.test(
     t
   );
 }
@@ -106,7 +115,7 @@ function isAffectionOrCasualChat(cleanText: string, hasImage = false): boolean {
   const t = cleanText.trim();
   if (!t) return false;
   if (
-    /คิดถึง|คุยกันหน่อย|คุยเล่น|คุยแบบปกติ|อยากคุย|มาคุยกัน|คุยชวนคุย|ไม่มีเพื่อน|เหงา|ไม่มีไข้|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ชิลๆ|ว่างๆ|เล่าให้ฟัง|งอน|น้อยใจ|เหนื่อยใจ|เบื่อๆ|อารมณ์ดี|ดีใจ|ครับ/.test(
+    /คิดถึง|คุยกันหน่อย|คุยเล่น|คุยแบบปกติ|อยากคุย|มาคุยกัน|คุยชวนคุย|ไม่มีเพื่อน|เหงา|ไม่มีไข้|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ชิลๆ|ว่างๆ|เล่าให้ฟัง|งอน|น้อยใจ|เหนื่อยใจ|เบื่อๆ|อารมณ์ดี|ดีใจ|ครับ|miss you|chat|casual|bored|happy|good mood/i.test(
       t
     )
   ) {
@@ -116,10 +125,10 @@ function isAffectionOrCasualChat(cleanText: string, hasImage = false): boolean {
 }
 
 function detectConversationModeTag(cleanText: string, hasImage: boolean): string {
-  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก|ทรุด/.test(cleanText)) {
+  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก|ทรุด|chest pain|short of breath|faint/i.test(cleanText)) {
     return 'emergency_alert';
   }
-  if (/ความดัน|ชีพจร|sys|dia|iot/i.test(cleanText)) {
+  if (/ความดัน|ชีพจร|sys|dia|iot|blood pressure|pulse/i.test(cleanText)) {
     return 'iot_vitals';
   }
   if (hasImage) {
@@ -147,19 +156,19 @@ function extractCoreSymptomLabel(text: string): string {
   if (isAffectionOrCasualChat(clean, false) || isGreetingOrNameOnly(clean)) return '';
 
   const matches: string[] = [];
-  if (/ปวดหัว|ปวดศีรษะ|เวียนหัว|มึนหัว|บ้านหมุน|ไมเกรน/.test(clean)) matches.push('ปวดหัว');
-  if (!/ไม่มีไข้|ไม่เป็นไข้|ไข้ลดแล้ว/.test(clean) && /มีไข้|ตัวร้อน|ไข้ขึ้น|ไข้/.test(clean)) {
+  if (/ปวดหัว|ปวดศีรษะ|เวียนหัว|มึนหัว|บ้านหมุน|ไมเกรน|headache|dizz/i.test(clean)) matches.push('ปวดหัว');
+  if (!/ไม่มีไข้|ไม่เป็นไข้|ไข้ลดแล้ว/.test(clean) && /มีไข้|ตัวร้อน|ไข้ขึ้น|ไข้|fever/i.test(clean)) {
     matches.push('มีไข้');
   }
-  if (/ปวดฟัน|เสียวฟัน|ปวดเหงือก|เหงือกบวม|ฟันผุ|ฟันโยก/.test(clean)) matches.push('ปวดฟันเหงือก');
-  if (/ไม่มีแรง|อ่อนแรง|แรงตก|ยกไม่ขึ้น|เดินเซ|ทรุด/.test(clean)) matches.push('ไม่มีแรง');
-  if (/ปวดขา|ขา|เข่า|น่อง|สะโพก/.test(clean)) matches.push('อาการที่ขา');
-  if (/ปวดคอ|ต้นคอ|บ่า|ไหล่|คอเคล็ด|คอแข็ง/.test(clean)) matches.push('ปวดคอบ่า');
-  if (/ไอ|เจ็บคอ|คัดจมูก|น้ำมูก/.test(clean)) matches.push('ไอเจ็บคอ');
-  if (/ปวดท้อง|จุกเสียด|แน่นท้อง|คลื่นไส้|อาเจียน|ท้องเสีย|ถ่ายเหลว/.test(clean)) {
+  if (/ปวดฟัน|เสียวฟัน|ปวดเหงือก|เหงือกบวม|ฟันผุ|ฟันโยก|tooth/i.test(clean)) matches.push('ปวดฟันเหงือก');
+  if (/ไม่มีแรง|อ่อนแรง|แรงตก|ยกไม่ขึ้น|เดินเซ|ทรุด|weakness/i.test(clean)) matches.push('ไม่มีแรง');
+  if (/ปวดขา|ขา|เข่า|น่อง|สะโพก|leg|knee/i.test(clean)) matches.push('อาการที่ขา');
+  if (/ปวดคอ|ต้นคอ|บ่า|ไหล่|คอเคล็ด|คอแข็ง|neck|shoulder/i.test(clean)) matches.push('ปวดคอบ่า');
+  if (/ไอ|เจ็บคอ|คัดจมูก|น้ำมูก|cough|throat/i.test(clean)) matches.push('ไอเจ็บคอ');
+  if (/ปวดท้อง|จุกเสียด|แน่นท้อง|คลื่นไส้|อาเจียน|ท้องเสีย|ถ่ายเหลว|stomach|nausea/i.test(clean)) {
     matches.push('อาการทางท้อง');
   }
-  if (/ปวดหลัง|ปวดเอว|ปวดเข่า|ปวดข้อ|ปวดเมื่อย|เคล็ด/.test(clean)) matches.push('ปวดเมื่อย');
+  if (/ปวดหลัง|ปวดเอว|ปวดเข่า|ปวดข้อ|ปวดเมื่อย|เคล็ด|back pain/i.test(clean)) matches.push('ปวดเมื่อย');
   if (/ความดัน|ชีพจร|sys|dia|iot/i.test(clean)) matches.push('ค่าตรวจวัดIoT');
 
   if (matches.length > 0) return matches.slice(0, 2).join(' และ ');
@@ -243,9 +252,21 @@ function buildAbsenceGreetingReply(
   who: string,
   role: string,
   prevContext: string,
-  awayDays: number
+  awayDays: number,
+  lang: ReplyLang = 'th'
 ): string {
   const isLongAway = awayDays >= 2 || role === 'away_check';
+
+  if (lang === 'en') {
+    const followUp = prevContext
+      ? `How is ${who} doing with ${prevContext} from earlier?`
+      : `Is ${who} in a good mood today, or do you have any good news to share with Mimi?`;
+    if (isLongAway) {
+      return `Been away for a bit, ${who}! Mimi missed you. Have you had your meals and enough rest? ${followUp}`;
+    }
+    return `Hi ${who}! Mimi is right here and ready to chat comfortably with you. ${followUp}`;
+  }
+
   const symptomFollowUp = prevContext
     ? `แล้วเรื่อง ${prevContext} ของวันก่อนเป็นยังไงบ้างคะ`
     : 'วันนี้อารมณ์ดีไหมคะ หรือวันนี้มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ';
@@ -269,7 +290,25 @@ function buildAbsenceGreetingReply(
   return `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้พร้อมคุยกับ${who}แบบสบายๆ แล้วนะคะ วันนี้อารมณ์ดีไหมคะ หรือวันนี้มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ`;
 }
 
-function buildQuickReplies(prevContext: string, isGreeting: boolean, isCasualChat: boolean): string[] {
+function buildQuickReplies(
+  prevContext: string,
+  isGreeting: boolean,
+  isCasualChat: boolean,
+  lang: ReplyLang = 'th'
+): string[] {
+  if (lang === 'en') {
+    if (isCasualChat) {
+      return ['In a good mood today', 'Let us chat casually', 'Share project updates'];
+    }
+    if (isGreeting && prevContext) {
+      return [`${prevContext} feels better`, 'Chatting normally today', 'In a good mood today'];
+    }
+    if (isGreeting) {
+      return ['In a good mood today', 'Not feeling well today', 'Check blood pressure / vitals'];
+    }
+    return ['Slightly better', 'Still feeling it', 'How should I care for it?'];
+  }
+
   if (isCasualChat) {
     return [
       'วันนี้อารมณ์ดีค่ะ มีเรื่องดีๆ จะเล่าให้ฟัง',
@@ -294,11 +333,23 @@ function buildQuickReplies(prevContext: string, isGreeting: boolean, isCasualCha
   return ['ดีขึ้นเล็กน้อยค่ะ', 'ยังมีอาการอยู่ค่ะ', 'ช่วยแนะนำวิธีดูแลต่อหน่อยค่ะ'];
 }
 
-function buildCasualCompanionReply(who: string, clean: string, hist: Turn[]): string {
+function buildCasualCompanionReply(
+  who: string,
+  clean: string,
+  hist: Turn[],
+  lang: ReplyLang = 'th'
+): string {
   const recentMimiText =
     [...(hist || [])]
       .reverse()
       .find((t) => t.sender === 'mimi' || t.sender === 'assistant')?.text || '';
+
+  if (lang === 'en') {
+    if (/miss|คถ|คิดถึง/i.test(clean)) {
+      return `Mimi misses ${who} too! Are you in a good mood today, or do you have any good stories to share with Mimi?`;
+    }
+    return `Glad to chat with ${who}! Are you in a good mood today, or is there anything good or fun you'd like to share?`;
+  }
 
   if (/คิดถึง/.test(clean)) {
     const options = [
@@ -386,13 +437,20 @@ function cleanHonorificText(text: string, who: string): string {
     .trim();
 }
 
-function getEmergencyOnlyReply(rawMsg: string, who: string): { reply: string; provider: string } | null {
+function getEmergencyOnlyReply(
+  rawMsg: string,
+  who: string,
+  lang: ReplyLang = 'th'
+): { reply: string; provider: string } | null {
   const m = normalizeTyposForTriage(rawMsg);
   if (!m) return null;
 
-  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก/.test(m)) {
+  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก|chest pain|short of breath|faint/i.test(m)) {
     return {
-      reply: `มีมี่ห่วง${who}มากนะคะ อาการแบบนี้ต้องระวังมากค่ะ ให้นั่งหรือนอนพักนิ่งๆ ห้ามฝืนเดินนะคะ ถ้าหายใจลำบากหรืออาการหนัก ให้รีบกดปุ่ม SOS หรือไปโรงพยาบาลทันทีเลยนะคะ`,
+      reply:
+        lang === 'en'
+          ? `Mimi is very concerned for ${who}. Please sit or lie down calmly and avoid overexertion. If breathing becomes difficult or symptoms worsen, press SOS or seek emergency care immediately.`
+          : `มีมี่ห่วง${who}มากนะคะ อาการแบบนี้ต้องระวังมากค่ะ ให้นั่งหรือนอนพักนิ่งๆ ห้ามฝืนเดินนะคะ ถ้าหายใจลำบากหรืออาการหนัก ให้รีบกดปุ่ม SOS หรือไปโรงพยาบาลทันทีเลยนะคะ`,
       provider: MIMI_LABEL,
     };
   }
@@ -570,7 +628,8 @@ function buildFocusedPrompt(
   voiceHint: string,
   awayDays: number,
   learnedExamples: string,
-  hasImage = false
+  hasImage = false,
+  lang: ReplyLang = 'th'
 ): string {
   const rawClean = stripUuid(rawMsg);
   const normalizedClean = normalizeTyposForTriage(rawMsg);
@@ -605,8 +664,14 @@ function buildFocusedPrompt(
     ? `ผู้ใช้ตอบระยะเวลาของอาการ (${recentSymptom || 'อาการล่าสุด'}) คือ ${normalizedClean}`
     : `ผู้ใช้สื่อสารเรื่อง: ${normalizedClean}`;
 
+  const langInstruction =
+    lang === 'en'
+      ? `Respond primarily in natural, warm, caring English while keeping the user address "${who}" intact (do not prefix "${who}" with "คุณ").`
+      : 'ตอบภาษาไทยให้ตรงประเด็น อ่อนโยน สดใส กระชับ ไม่ซ้ำคำถามหรือประโยคเดิม';
+
   return [
     `แผนกที่เลือก: ${dept}`,
+    `ภาษาที่ผู้ใช้เลือกบนหน้าจอ: ${lang === 'en' ? 'English (en)' : 'ไทย (th)'}`,
     voiceHint,
     `สภาพอารมณ์และความเร่งด่วนที่ AI จับได้: ${moodNote}`,
     recentSymptom ? `อาการบริบทที่ควรติดตามต่อเนื่อง: ${recentSymptom}` : '',
@@ -617,7 +682,7 @@ function buildFocusedPrompt(
       ? `คลังตัวอย่างคำตอบที่ดีของระบบเรา (ใช้เป็นแนวทางโทนและจังหวะการตอบ ไม่ต้องก๊อปคำซ้ำ)\n${learnedExamples}`
       : '',
     recentTurns ? `บริบทการสนทนาล่าสุด:\n${recentTurns}` : '',
-    `คำสั่งตอบ: อ่านเจตนาและอารมณ์มนุษย์ให้ทะลุ ตอบภาษาไทยให้ตรงประเด็น อ่อนโยน สดใส กระชับ ไม่ซ้ำคำถามหรือประโยคเดิม และหากมีรูปภาพหรืออาการค้างอยู่ให้วิเคราะห์ต่อเนื่องกับอาการทันทีโดยไม่เด้งไปทักทายทั่วไป`,
+    `คำสั่งตอบ: ${langInstruction} อ่านเจตนาและอารมณ์มนุษย์ให้ทะลุ และหากมีรูปภาพหรืออาการค้างอยู่ให้วิเคราะห์ต่อเนื่องกับอาการทันทีโดยไม่เด้งไปทักทายทั่วไป`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -631,20 +696,54 @@ function buildTargetedSymptomFallback(
   hist: Turn[] = [],
   awayDays = 0,
   hasImage = false,
-  healthContext = ''
+  healthContext = '',
+  lang: ReplyLang = 'th'
 ): { reply: string; provider: string } {
   const clean = normalizeTyposForTriage(rawMsg);
   const prevContext = findRecentSymptomFromHistory(hist, clean, hasImage);
   const currentCore = extractCoreSymptomLabel(clean);
   const combinedTopic = [currentCore, prevContext, healthContext].filter(Boolean).join(' ');
-  const isNeckPain = /ปวดคอ|ปวดคอบ่า|ต้นคอ|บ่า|ไหล่/.test(combinedTopic);
+  const isNeckPain = /ปวดคอ|ปวดคอบ่า|ต้นคอ|บ่า|ไหล่|neck|shoulder/i.test(combinedTopic);
   const isSeverityOnly = /^([0-9]|10)(\s*\/\s*10)?$/.test(clean);
   const isDurationOnly = /^([0-9]+\s*(วัน|ชม\.|ชั่วโมง|นาที|สัปดาห์|เดือน)|เมื่อวาน|เมื่อเช้า|เมื่อคืน|วันนี้)$/i.test(
     clean
   );
-  const isAskHowTo = /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(
+  const isAskHowTo = /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ|how to|what should i do)$/i.test(
     clean
   );
+
+  if (lang === 'en') {
+    if (hasImage) {
+      const foodLine = isNeckPain
+        ? `Since ${who} has neck discomfort, Mimi suggests avoiding heavily fried, greasy, overly sweet, or salty foods right now, as heavy meals can cause sluggishness and slouched posture that strain the neck and shoulders. If you want a taste, keep it to a small portion of one item and sip plain water.`
+        : `There are multiple foods in this photo. For healthy portion control, choose a modest portion of one item rather than having everything heavily in one sitting, and drink enough water.`;
+      return {
+        reply: `${foodLine}\n\nFollow-up for ${who}: ${
+          isNeckPain
+            ? 'is the stiffness centered at the back of the neck or radiating to the shoulder/arm, and how long has it lasted?'
+            : 'where do you feel discomfort right now, when did it start, and are there any other symptoms?'
+        }`,
+        provider: MIMI_LABEL,
+      };
+    }
+
+    if (isAffectionOrCasualChat(clean, false)) {
+      return { reply: buildCasualCompanionReply(who, clean, hist, 'en'), provider: MIMI_LABEL };
+    }
+    if (isGreetingOrNameOnly(clean)) {
+      return { reply: buildAbsenceGreetingReply(who, role, prevContext, awayDays, 'en'), provider: MIMI_LABEL };
+    }
+    if (isNeckPain || /คอ/.test(combinedTopic)) {
+      return {
+        reply: `Mimi notes ${who}'s neck discomfort. Try resting from looking down or staring at screens for long periods, move your neck slowly and gently, apply a warm compress to the neck and shoulders, and avoid heavy/greasy foods that may cause drowsiness or slouched posture.\n\nQuick follow-up questions:\n1. Is it centered at the back of the neck or radiating to the shoulder or arm?\n2. How long has it lasted, what is the pain level, and do you have any numbness or dizziness?`,
+        provider: MIMI_LABEL,
+      };
+    }
+    return {
+      reply: `Mimi is listening to ${who}. Could you share when this started, how intense it feels, and whether there are any other symptoms?`,
+      provider: MIMI_LABEL,
+    };
+  }
 
   if (hasImage) {
     const neckAdvice = isNeckPain
@@ -663,14 +762,14 @@ function buildTargetedSymptomFallback(
 
   if (isAffectionOrCasualChat(clean, false)) {
     return {
-      reply: buildCasualCompanionReply(who, clean, hist),
+      reply: buildCasualCompanionReply(who, clean, hist, 'th'),
       provider: MIMI_LABEL,
     };
   }
 
   if (isGreetingOrNameOnly(clean)) {
     return {
-      reply: buildAbsenceGreetingReply(who, role, prevContext, awayDays),
+      reply: buildAbsenceGreetingReply(who, role, prevContext, awayDays, 'th'),
       provider: MIMI_LABEL,
     };
   }
@@ -803,10 +902,15 @@ function buildTargetedSymptomFallback(
   };
 }
 
-function sanitizeReply(raw: string, who = 'พี่ก้อง'): string {
+function sanitizeReply(raw: string, who = 'พี่ก้อง', lang: ReplyLang = 'th'): string {
   const txt = cleanHonorificText(stripUuid(raw || ''), who);
   if (!txt) return '';
   if (/here's a thinking process/i.test(txt) || /^\s*\d+\.\s*analyze user input/i.test(txt)) return '';
+  if (lang === 'en') {
+    const latinChars = (txt.match(/[a-zA-Z]/g) || []).length;
+    if (latinChars < 4) return '';
+    return txt;
+  }
   const thaiChars = (txt.match(/[\u0E00-\u0E7F]/g) || []).length;
   if (thaiChars < 3) return '';
   return txt;
@@ -922,6 +1026,7 @@ async function callSingleSpecialist(
   systemPrompt: string,
   userPrompt: string,
   who: string,
+  lang: ReplyLang,
   img?: string,
   maxTokens = 380
 ): Promise<SpecialistOutput | null> {
@@ -958,7 +1063,7 @@ async function callSingleSpecialist(
       });
 
       const d = await r.json().catch(() => ({}));
-      const cleaned = sanitizeReply(String(d?.choices?.[0]?.message?.content || ''), who);
+      const cleaned = sanitizeReply(String(d?.choices?.[0]?.message?.content || ''), who, lang);
       if (r.ok && cleaned) {
         return { roleName, model, text: cleaned };
       }
@@ -980,10 +1085,11 @@ async function runMultiAgentBrain(
   voiceHint = '',
   awayDays = 0,
   learnedExamples = '',
-  healthContext = ''
+  healthContext = '',
+  lang: ReplyLang = 'th'
 ): Promise<{ reply: string; provider: string }> {
   if (!img) {
-    const emergency = getEmergencyOnlyReply(msg, who);
+    const emergency = getEmergencyOnlyReply(msg, who, lang);
     if (emergency) return emergency;
   }
 
@@ -997,7 +1103,8 @@ async function runMultiAgentBrain(
     voiceHint,
     awayDays,
     learnedExamples,
-    Boolean(img)
+    Boolean(img),
+    lang
   );
   const casualMode = !img && isAffectionOrCasualChat(normalizeTyposForTriage(msg), false);
 
@@ -1014,6 +1121,7 @@ async function runMultiAgentBrain(
           ? `${focusedPrompt}\nหากมีรูปภาพ ให้ดูสิ่งที่เห็นในรูปอย่างตรงไปตรงมา หากเป็นรูปอาหารให้บอกสิ่งที่พอกินได้ สิ่งที่ควรลดเลี่ยง และปริมาณกะประมาณคร่าวๆ ตามบริบทและอาการของ${who} พร้อมซักอาการต่อเนื่อง`
           : focusedPrompt,
         who,
+        lang,
         img,
         420
       )
@@ -1034,6 +1142,7 @@ async function runMultiAgentBrain(
           `คุณคือผู้ช่วยตรวจสอบความรอบคอบด้านสุขภาพของ G-LIFE ช่วยเสริมจุดสำคัญสั้นๆ เฉพาะเรื่องการกิน การออกกำลังกาย สภาพอากาศ/สิ่งแวดล้อม หรือข้อควรระวังที่เข้ากับบริบทของ${who} โดยไม่วินิจฉัยโรคแทนแพทย์และไม่ซ้ำกับคำตอบหลัก`,
           focusedPrompt,
           who,
+          lang,
           undefined,
           280
         )
@@ -1052,9 +1161,10 @@ async function runMultiAgentBrain(
     if (results.length > 1) {
       const primary = results[0].text.trim();
       const extra = results[1].text.trim();
+      const extraLabel = lang === 'en' ? 'Additional care notes:' : 'จุดเสริมจากทีมดูแล:';
       const merged =
         extra && !primary.includes(extra.slice(0, 24))
-          ? `${primary}\n\nจุดเสริมจากทีมดูแล:\n${extra}`
+          ? `${primary}\n\n${extraLabel}\n${extra}`
           : primary;
 
       return {
@@ -1072,7 +1182,8 @@ async function runMultiAgentBrain(
     hist,
     awayDays,
     Boolean(img),
-    healthContext
+    healthContext,
+    lang
   );
 }
 
@@ -1096,6 +1207,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
+    const replyLang = resolveReplyLang(body as Record<string, unknown>);
     const action = body?.action ? String(body.action).trim() : 'chat';
     const targetUserId = body?.targetUserId ? String(body.targetUserId).trim() : '';
     const userId = body?.userId ? String(body.userId).trim() : null;
@@ -1166,13 +1278,16 @@ export async function POST(req: NextRequest) {
 
     const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและเพื่อนคู่คิดของ G-LIFE (ผู้ใช้เป้าหมาย: ${
       lookupId || who
-    }, ชื่อเรียก: ${who}, หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept})
+    }, ชื่อเรียก: ${who}, หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept}, ภาษาตอบกลับ: ${
+      replyLang === 'en' ? 'English' : 'Thai'
+    })
 ${voiceHint}
 หลักการ:
-1. คิดไว เข้าใจคน อ่อนโยน ปากไว หัวดี มองไว สมองดี แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ" ลงท้าย ค่ะ/นะคะ
+1. คิดไว เข้าใจคน อ่อนโยน ปากไว หัวดี มองไว สมองดี แทนตัวเองว่า "มีมี่" เสมอ ห้ามใช้ "ดิฉัน" หรือ "ครับ"
 2. เรียกผู้ใช้งานว่า "${who}" โดยตรง ห้ามเติมคำว่า "คุณ" นำหน้าชื่อ "${who}"
 3. เมื่อมีรูปภาพแนบหรือมีอาการที่กำลังติดตาม ให้วิเคราะห์ต่อเนื่องกับอาการและบริบทการกินอย่างรอบคอบ ไม่เด้งไปทักทายหรือชวนคุยเล่นทั่วไป
-4. คุยปกติเป็นเพื่อนก่อนเสมอเมื่อผู้ใช้อยากคุยทั่วไป เหงา ไม่มีเพื่อน คิดถึง งอน หรือไม่ได้เอ่ยถึงอาการป่วยและไม่ได้แนบรูป โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์`;
+4. คุยปกติเป็นเพื่อนก่อนเสมอเมื่อผู้ใช้อยากคุยทั่วไป เหงา ไม่มีเพื่อน คิดถึง งอน หรือไม่ได้เอ่ยถึงอาการป่วยและไม่ได้แนบรูป โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์
+5. ปฏิบัติตามภาษาที่ผู้ใช้เลือก (${replyLang === 'en' ? 'ตอบภาษาอังกฤษเป็นหลัก' : 'ตอบภาษาไทยเป็นหลัก'})`;
 
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
     await logIotReadingIfPresent(lookupId || userId || '', iot, fullMsg);
@@ -1189,7 +1304,8 @@ ${voiceHint}
       voiceHint,
       awayDays,
       learnedExamples,
-      healthContext
+      healthContext,
+      replyLang
     );
 
     const cleanReply = cleanHonorificText(ai.reply, who);
@@ -1197,7 +1313,8 @@ ${voiceHint}
     const quickReplies = buildQuickReplies(
       prevSymptom,
       isGreetingOrNameOnly(normalizedForReplies),
-      isAffectionOrCasualChat(normalizedForReplies, Boolean(img))
+      isAffectionOrCasualChat(normalizedForReplies, Boolean(img)),
+      replyLang
     );
 
     if (shouldSaveTrainingSample(fullMsg, cleanReply)) {
@@ -1205,6 +1322,7 @@ ${voiceHint}
         timestamp: new Date().toISOString(),
         action,
         modeTag,
+        language: replyLang,
         userId: lookupId || userId,
         threadTitle,
         relationRole: role,
@@ -1234,6 +1352,7 @@ ${voiceHint}
       ok: true,
       reply: cleanReply,
       provider: MIMI_LABEL,
+      language: replyLang,
       modeTag,
       voiceBadge,
       quickReplies,
