@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 import React, { useState, useEffect, useRef } from 'react';
 import GlifeModuleTemplate, { TemplateNavTab } from '@/components/core/GlifeModuleTemplate';
 import { GlifeSessionUser } from './AuthProfileModule';
@@ -59,19 +59,21 @@ function sanitizeMimiReply(rawText: string, displayName: string): string {
 function detectPageLanguage(): UiLang {
   if (typeof document === 'undefined') return 'th';
 
-  const htmlLang = (document.documentElement.lang || '').toLowerCase();
-  if (htmlLang.startsWith('en')) return 'en';
-
   const selects = Array.from(document.querySelectorAll('select'));
   for (const sel of selects) {
     const selectedOpt = sel.options[sel.selectedIndex];
-    const combined = `${sel.value || ''} ${selectedOpt?.value || ''} ${selectedOpt?.textContent || ''}`.toLowerCase();
-    if (/\ben\b|english|usd/.test(combined)) return 'en';
-    if (/\bth\b|ไทย|thb/.test(combined)) return 'th';
+    const activeText = `${sel.value || ''} ${selectedOpt?.value || ''} ${selectedOpt?.textContent || ''}`
+      .trim()
+      .toLowerCase();
+    if (!activeText) continue;
+    if (/\bth\b|ไทย|thb/.test(activeText)) return 'th';
+    if (/^en\b|\ben-us\b|english\s*\(usd\)/i.test(activeText)) return 'en';
   }
 
-  const bodyText = document.body?.innerText || '';
-  if (/English\s*\(USD\)/i.test(bodyText)) return 'en';
+  const htmlLang = (document.documentElement.lang || '').toLowerCase();
+  if (htmlLang.startsWith('th')) return 'th';
+  if (htmlLang.startsWith('en')) return 'en';
+
   return 'th';
 }
 
