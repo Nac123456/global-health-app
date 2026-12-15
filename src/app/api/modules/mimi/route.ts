@@ -58,7 +58,10 @@ const TEXT_MODELS_CHAIN = [
 
 function resolveReplyLang(body: Record<string, unknown>): ReplyLang {
   const raw = String(body?.language || body?.locale || '').trim().toLowerCase();
-  if (raw.startsWith('en') || raw.includes('english') || raw.includes('usd')) {
+  if (raw === 'th' || raw.startsWith('th-') || raw.includes('ไทย') || raw.includes('thb')) {
+    return 'th';
+  }
+  if (raw === 'en' || raw.startsWith('en-') || raw.includes('english') || raw.includes('usd')) {
     return 'en';
   }
   return 'th';
@@ -96,7 +99,7 @@ function normalizeTyposForTriage(raw: string): string {
 function isGreetingOrNameOnly(cleanText: string): boolean {
   const t = cleanText.trim();
   if (!t) return true;
-  return /^(สวัสดี|ทัก|หวัดดี|ดีจ้า|ดีค่ะ|มีมี|มี่|มี่โดเรมี่|โดเรมี|เปิดแอปกลับมาแล้ววันนี้สวัสดีค่ะ|หวัดดีค่ะหายไปเลย|ทักนะ|hi|hello|hey)(\s*(ค่ะ|คะ|นะ|จ้า|พี่ก้อง|มีมี่|mimi))*$/i.test(
+  return /^(สวัสดี|ทัก|หวัดดี|ดีจ้า|ดีค่ะ|มี่|มี่โดเรมี่|โดเรมี|เปิดแอปกลับมาแล้ววันนี้สวัสดีค่ะ|หวัดดีค่ะหายไปเลย|ทักนะ|hi|hello|hey)(\s*(ค่ะ|คะ|นะ|จ้า|พี่ก้อง|มีมี่|mimi))*$/i.test(
     t
   );
 }
@@ -105,7 +108,7 @@ function hasExplicitHealthOrSymptomCue(cleanText: string): boolean {
   const t = cleanText.trim();
   if (!t) return false;
   if (/ไม่มีไข้|ไม่เป็นไข้|ไข้ลดแล้ว|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ไม่มีอาการ/.test(t)) return false;
-  return /ปวด|ไข้|ตัวร้อน|ไอ|เจ็บคอ|คัดจมูก|น้ำมูก|เวียนหัว|มึนหัว|บ้านหมุน|ไม่มีแรง|อ่อนแรง|ชา|บวม|ผื่น|คัน|คลื่นไส้|อาเจียน|ท้องเสีย|ถ่ายเหลว|แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|ความดัน|ชีพจร|น้ำตาล|ออกซิเจน|ค่าน้ำตาล|ค่าความดัน|iot|วัดค่า|กินยา|ทายา|หมอ|พยาบาล|โรงพยาบาล|อาหาร|กิน|ของทอด|ของมัน|หวาน|เค็ม|วิเคราะห์|neck|pain|ache|fever|dizzy|headache|chest|bp|blood pressure|food|eat/i.test(
+  return /ปวด|ไข้|ตัวร้อน|ไอ|เจ็บคอ|คัดจมูก|น้ำมูก|เวียนหัว|มึนหัว|บ้านหมุน|ไม่มีแรง|อ่อนแรง|ชา|บวม|ผื่น|คัน|คลื่นไส้|อาเจียน|ท้องเสีย|ถ่ายเหลว|แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|ความดัน|ชีพจร|น้ำตาล|ออกซิเจน|ค่าน้ำตาล|ค่าความดัน|iot|วัดค่า|กินยา|ทายา|หมอ|พยาบาล|โรงพยาบาล|อาหาร|กิน|ของทอด|ของมัน|หวาน|เค็ม|วิเคราะห์/i.test(
     t
   );
 }
@@ -115,7 +118,7 @@ function isAffectionOrCasualChat(cleanText: string, hasImage = false): boolean {
   const t = cleanText.trim();
   if (!t) return false;
   if (
-    /คิดถึง|คุยกันหน่อย|คุยเล่น|คุยแบบปกติ|อยากคุย|มาคุยกัน|คุยชวนคุย|ไม่มีเพื่อน|เหงา|ไม่มีไข้|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ชิลๆ|ว่างๆ|เล่าให้ฟัง|งอน|น้อยใจ|เหนื่อยใจ|เบื่อๆ|อารมณ์ดี|ดีใจ|ครับ|miss you|chat|casual|bored|happy|good mood/i.test(
+    /คิดถึง|คุยกันหน่อย|คุยเล่น|คุยแบบปกติ|อยากคุย|มาคุยกัน|คุยชวนคุย|ไม่มีเพื่อน|เหงา|ไม่มีไข้|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ชิลๆ|ว่างๆ|เล่าให้ฟัง|งอน|น้อยใจ|เหนื่อยใจ|เบื่อๆ|อารมณ์ดี|ดีใจ|ครับ/i.test(
       t
     )
   ) {
@@ -125,10 +128,10 @@ function isAffectionOrCasualChat(cleanText: string, hasImage = false): boolean {
 }
 
 function detectConversationModeTag(cleanText: string, hasImage: boolean): string {
-  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก|ทรุด|chest pain|short of breath|faint/i.test(cleanText)) {
+  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก|ทรุด/.test(cleanText)) {
     return 'emergency_alert';
   }
-  if (/ความดัน|ชีพจร|sys|dia|iot|blood pressure|pulse/i.test(cleanText)) {
+  if (/ความดัน|ชีพจร|sys|dia|iot/i.test(cleanText)) {
     return 'iot_vitals';
   }
   if (hasImage) {
@@ -156,19 +159,19 @@ function extractCoreSymptomLabel(text: string): string {
   if (isAffectionOrCasualChat(clean, false) || isGreetingOrNameOnly(clean)) return '';
 
   const matches: string[] = [];
-  if (/ปวดหัว|ปวดศีรษะ|เวียนหัว|มึนหัว|บ้านหมุน|ไมเกรน|headache|dizz/i.test(clean)) matches.push('ปวดหัว');
-  if (!/ไม่มีไข้|ไม่เป็นไข้|ไข้ลดแล้ว/.test(clean) && /มีไข้|ตัวร้อน|ไข้ขึ้น|ไข้|fever/i.test(clean)) {
+  if (/ปวดหัว|ปวดศีรษะ|เวียนหัว|มึนหัว|บ้านหมุน|ไมเกรน/.test(clean)) matches.push('ปวดหัว');
+  if (!/ไม่มีไข้|ไม่เป็นไข้|ไข้ลดแล้ว/.test(clean) && /มีไข้|ตัวร้อน|ไข้ขึ้น|ไข้/.test(clean)) {
     matches.push('มีไข้');
   }
-  if (/ปวดฟัน|เสียวฟัน|ปวดเหงือก|เหงือกบวม|ฟันผุ|ฟันโยก|tooth/i.test(clean)) matches.push('ปวดฟันเหงือก');
-  if (/ไม่มีแรง|อ่อนแรง|แรงตก|ยกไม่ขึ้น|เดินเซ|ทรุด|weakness/i.test(clean)) matches.push('ไม่มีแรง');
-  if (/ปวดขา|ขา|เข่า|น่อง|สะโพก|leg|knee/i.test(clean)) matches.push('อาการที่ขา');
-  if (/ปวดคอ|ต้นคอ|บ่า|ไหล่|คอเคล็ด|คอแข็ง|neck|shoulder/i.test(clean)) matches.push('ปวดคอบ่า');
-  if (/ไอ|เจ็บคอ|คัดจมูก|น้ำมูก|cough|throat/i.test(clean)) matches.push('ไอเจ็บคอ');
-  if (/ปวดท้อง|จุกเสียด|แน่นท้อง|คลื่นไส้|อาเจียน|ท้องเสีย|ถ่ายเหลว|stomach|nausea/i.test(clean)) {
+  if (/ปวดฟัน|เสียวฟัน|ปวดเหงือก|เหงือกบวม|ฟันผุ|ฟันโยก/.test(clean)) matches.push('ปวดฟันเหงือก');
+  if (/ไม่มีแรง|อ่อนแรง|แรงตก|ยกไม่ขึ้น|เดินเซ|ทรุด/.test(clean)) matches.push('ไม่มีแรง');
+  if (/ปวดขา|ขา|เข่า|น่อง|สะโพก/.test(clean)) matches.push('อาการที่ขา');
+  if (/ปวดคอ|ต้นคอ|บ่า|ไหล่|คอเคล็ด|คอแข็ง/.test(clean)) matches.push('ปวดคอบ่า');
+  if (/ไอ|เจ็บคอ|คัดจมูก|น้ำมูก/.test(clean)) matches.push('ไอเจ็บคอ');
+  if (/ปวดท้อง|จุกเสียด|แน่นท้อง|คลื่นไส้|อาเจียน|ท้องเสีย|ถ่ายเหลว/.test(clean)) {
     matches.push('อาการทางท้อง');
   }
-  if (/ปวดหลัง|ปวดเอว|ปวดเข่า|ปวดข้อ|ปวดเมื่อย|เคล็ด|back pain/i.test(clean)) matches.push('ปวดเมื่อย');
+  if (/ปวดหลัง|ปวดเอว|ปวดเข่า|ปวดข้อ|ปวดเมื่อย|เคล็ด/.test(clean)) matches.push('ปวดเมื่อย');
   if (/ความดัน|ชีพจร|sys|dia|iot/i.test(clean)) matches.push('ค่าตรวจวัดIoT');
 
   if (matches.length > 0) return matches.slice(0, 2).join(' และ ');
@@ -445,7 +448,7 @@ function getEmergencyOnlyReply(
   const m = normalizeTyposForTriage(rawMsg);
   if (!m) return null;
 
-  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก|chest pain|short of breath|faint/i.test(m)) {
+  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก/.test(m)) {
     return {
       reply:
         lang === 'en'
@@ -667,7 +670,7 @@ function buildFocusedPrompt(
   const langInstruction =
     lang === 'en'
       ? `Respond primarily in natural, warm, caring English while keeping the user address "${who}" intact (do not prefix "${who}" with "คุณ").`
-      : 'ตอบภาษาไทยให้ตรงประเด็น อ่อนโยน สดใส กระชับ ไม่ซ้ำคำถามหรือประโยคเดิม';
+      : `ต้องตอบเป็นภาษาไทยเท่านั้น ห้ามตอบเป็นภาษาอังกฤษล้วน ให้ตอบตรงประเด็น อ่อนโยน สดใส กระชับ ไม่ซ้ำคำถามหรือประโยคเดิม และเรียก "${who}" โดยตรง`;
 
   return [
     `แผนกที่เลือก: ${dept}`,
@@ -703,12 +706,12 @@ function buildTargetedSymptomFallback(
   const prevContext = findRecentSymptomFromHistory(hist, clean, hasImage);
   const currentCore = extractCoreSymptomLabel(clean);
   const combinedTopic = [currentCore, prevContext, healthContext].filter(Boolean).join(' ');
-  const isNeckPain = /ปวดคอ|ปวดคอบ่า|ต้นคอ|บ่า|ไหล่|neck|shoulder/i.test(combinedTopic);
+  const isNeckPain = /ปวดคอ|ปวดคอบ่า|ต้นคอ|บ่า|ไหล่/.test(combinedTopic);
   const isSeverityOnly = /^([0-9]|10)(\s*\/\s*10)?$/.test(clean);
   const isDurationOnly = /^([0-9]+\s*(วัน|ชม\.|ชั่วโมง|นาที|สัปดาห์|เดือน)|เมื่อวาน|เมื่อเช้า|เมื่อคืน|วันนี้)$/i.test(
     clean
   );
-  const isAskHowTo = /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ|how to|what should i do)$/i.test(
+  const isAskHowTo = /^(ทำไง|ทำไงดี|ยังไง|ยังไงดี|ทำไงต่อ|ควรทำไง|ต้องทำไง|ช่วยแนะนำหน่อย|ขอคำแนะนำ)$/i.test(
     clean
   );
 
@@ -1287,7 +1290,7 @@ ${voiceHint}
 2. เรียกผู้ใช้งานว่า "${who}" โดยตรง ห้ามเติมคำว่า "คุณ" นำหน้าชื่อ "${who}"
 3. เมื่อมีรูปภาพแนบหรือมีอาการที่กำลังติดตาม ให้วิเคราะห์ต่อเนื่องกับอาการและบริบทการกินอย่างรอบคอบ ไม่เด้งไปทักทายหรือชวนคุยเล่นทั่วไป
 4. คุยปกติเป็นเพื่อนก่อนเสมอเมื่อผู้ใช้อยากคุยทั่วไป เหงา ไม่มีเพื่อน คิดถึง งอน หรือไม่ได้เอ่ยถึงอาการป่วยและไม่ได้แนบรูป โดยไม่วินิจฉัยโรคหรือสั่งการรักษาแทนแพทย์
-5. ปฏิบัติตามภาษาที่ผู้ใช้เลือก (${replyLang === 'en' ? 'ตอบภาษาอังกฤษเป็นหลัก' : 'ตอบภาษาไทยเป็นหลัก'})`;
+5. ปฏิบัติตามภาษาที่ผู้ใช้เลือก (${replyLang === 'en' ? 'ตอบภาษาอังกฤษเป็นหลัก' : 'ตอบภาษาไทยเป็นหลัก ห้ามตอบภาษาอังกฤษล้วน'})`;
 
     const fullMsg = iot ? `${msg} [ข้อมูลเพิ่มเติม: ${iot}]` : msg;
     await logIotReadingIfPresent(lookupId || userId || '', iot, fullMsg);
