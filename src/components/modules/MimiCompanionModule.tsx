@@ -26,9 +26,9 @@ const DEPTS = ['อายุรกรรมทั่วไป', 'ผิวหน
 const QUICK = ['ปวดหัว / เวียนหัว', 'แน่นหน้าอก / ใจสั่น', 'มีไข้ / ไอ / เจ็บคอ', 'ขอคำแนะนำเชิงรุก'];
 
 const AWAY_REMINDER_TH =
-  'พี่ก้องแวะไปดูแอปอื่นหรือทำงานต่ออยู่ใช่ไหมคะ มีมี่รออยู่ตรงนี้นะ อย่าลืมพักสายตา จิบน้ำ แล้วกลับมาเช็กอาการกับมีมี่ต่อนะ';
+  'พี่ก้องแวะไปทำธุระหรือดูหน้าอื่นอยู่ใช่ไหมคะ มีมี่รอพี่ก้องอยู่ที่แอปของเรานะคะ กลับมาคุยหรือเช็กสุขภาพกับมีมี่ต่อได้เลยน้า';
 const AWAY_REMINDER_EN =
-  "P'Kong, are you checking another app or continuing work? Mimi is right here waiting—don't forget to rest your eyes, sip some water, and come back to check your symptoms with Mimi.";
+  "P'Kong, are you checking another tab or taking a quick break? Mimi is waiting for you right here on our app—come back and chat or check in anytime!";
 
 function formatProviderBadge(rawProvider: string | undefined, lang: UiLang): string {
   const p = String(rawProvider || '').trim();
@@ -321,10 +321,19 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       setAwayReminder(msg);
 
       try {
-        if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-          new Notification(activeLang === 'en' ? 'Mimi • Care Reminder' : 'มีมี่ • กลับมาดูแลตัวเองนะคะ', {
-            body: msg,
-          });
+        if ('Notification' in window) {
+          const sendPush = () => {
+            new Notification(activeLang === 'en' ? 'Mimi • G-LIFE App' : 'มีมี่ • กลับมาที่แอปของเรานะคะ', {
+              body: msg,
+            });
+          };
+          if (Notification.permission === 'granted') {
+            sendPush();
+          } else if (Notification.permission === 'default') {
+            Notification.requestPermission().then((perm) => {
+              if (perm === 'granted') sendPush();
+            }).catch(() => {});
+          }
         }
       } catch {}
     };
@@ -1082,4 +1091,5 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
     </GlifeModuleTemplate>
   );
 }
+
 
