@@ -4,6 +4,8 @@ import GlifeModuleTemplate, { TemplateNavTab } from '@/components/core/GlifeModu
 import { GlifeSessionUser } from './AuthProfileModule';
 import { getAllSixLocationSources } from '@/lib/glife-geo-router';
 
+type UiLang = 'th' | 'en';
+
 interface ChatMsg {
   id: string;
   sender: 'user' | 'mimi';
@@ -22,7 +24,11 @@ interface Props {
 
 const DEPTS = ['อายุรกรรมทั่วไป', 'ผิวหนัง & อาการภายนอก', 'หัวใจ & ความดัน', 'ตา หู คอ จมูก', 'จิตเวช & การนอน'];
 const QUICK = ['ปวดหัว / เวียนหัว', 'แน่นหน้าอก / ใจสั่น', 'มีไข้ / ไอ / เจ็บคอ', 'ขอคำแนะนำเชิงรุก'];
-const nowHM = () => new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+
+const AWAY_REMINDER_TH =
+  'พี่ก้องแวะไปดูแอปอื่นหรือทำงานต่ออยู่ใช่ไหมคะ มีมี่รออยู่ตรงนี้นะ อย่าลืมพักสายตา จิบน้ำ แล้วกลับมาเช็กอาการกับมีมี่ต่อนะ';
+const AWAY_REMINDER_EN =
+  "P'Kong, are you checking another app or continuing work? Mimi is right here waiting—don't forget to rest your eyes, sip some water, and come back to check your symptoms with Mimi.";
 
 function sanitizeDisplayName(rawName?: string): string {
   const cleaned = String(rawName || '')
@@ -30,12 +36,14 @@ function sanitizeDisplayName(rawName?: string): string {
     .replace(/\b[0-9a-f]{16,}\b/gi, '')
     .replace(/^คุณ(?=พี่)/, '')
     .trim();
-  return cleaned || 'พี่ก้อง';
+  if (!cleaned || cleaned === 'คุณ' || /^kong$/i.test(cleaned) || /^คุณพี่ก้อง$/i.test(cleaned)) {
+    return 'พี่ก้อง';
+  }
+  return cleaned;
 }
 
 function formatDirectAddress(name: string): string {
-  const clean = sanitizeDisplayName(name);
-  return clean.startsWith('พี่') ? clean : clean;
+  return sanitizeDisplayName(name);
 }
 
 function sanitizeMimiReply(rawText: string, displayName: string): string {
@@ -48,20 +56,50 @@ function sanitizeMimiReply(rawText: string, displayName: string): string {
     .trim();
 }
 
+function detectPageLanguage(): UiLang {
+  if (typeof document === 'undefined') return 'th';
+
+  const htmlLang = (document.documentElement.lang || '').toLowerCase();
+  if (htmlLang.startsWith('en')) return 'en';
+
+  const selects = Array.from(document.querySelectorAll('select'));
+  for (const sel of selects) {
+    const selectedOpt = sel.options[sel.selectedIndex];
+    const combined = `${sel.value || ''} ${selectedOpt?.value || ''} ${selectedOpt?.textContent || ''}`.toLowerCase();
+    if (/\ben\b|english|usd/.test(combined)) return 'en';
+    if (/\bth\b|ไทย|thb/.test(combined)) return 'th';
+  }
+
+  const bodyText = document.body?.innerText || '';
+  if (/English\s*\(USD\)/i.test(bodyText)) return 'en';
+  return 'th';
+}
+
+function formatTimeByLang(lang: UiLang): string {
+  try {
+    return new Date().toLocaleTimeString(lang === 'en' ? 'en-US' : 'th-TH', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+  }
+}
+
 function extractRecentSymptomContext(msgs: ChatMsg[], currentText: string): string {
   const combined = [...msgs.slice(-8).map((m) => m.text), currentText].join(' ');
 
   const notes: string[] = [];
-  if (/ปวดคอ|ต้นคอ|บ่า|ไหล่|ก้มหน้า/.test(combined)) {
+  if (/ปวดคอ|ต้นคอ|บ่า|ไหล่|ก้มหน้า|neck|shoulder/i.test(combined)) {
     notes.push('อาการหลักที่กล่าวถึง: ปวดคอ/ต้นคอ/บ่าไหล่');
   }
-  if (/ปวดหัว|เวียนหัว|มึน/.test(combined)) {
+  if (/ปวดหัว|ปวดศีรษะ|เวียนหัว|มึน|headache|dizz/i.test(combined)) {
     notes.push('มีอาการปวดหัวหรือเวียนศีรษะ');
   }
-  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|หน้าเบี้ยว|ชัก/.test(combined)) {
+  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|หน้าเบี้ยว|ชัก|chest|breath/i.test(combined)) {
     notes.push('มีอาการต้องเฝ้าระวังฉุกเฉิน');
   }
-  if (/กิน|อาหาร|ของทอด|ของมัน|หวาน|เค็ม|หิว/.test(combined)) {
+  if (/กิน|อาหาร|ของทอด|ของมัน|หวาน|เค็ม|หิว|food|eat/i.test(combined)) {
     notes.push('ถามเรื่องอาหาร/การกินต่อเนื่องกับอาการ');
   }
   return notes.join(' | ');
@@ -73,11 +111,29 @@ function buildContextualFallbackReply(params: {
   hasImage: boolean;
   symptomContext: string;
   lastMimiText: string;
+  lang: UiLang;
 }): string {
-  const { who, txt, hasImage, symptomContext, lastMimiText } = params;
-  const isNeckPain = /ปวดคอ|ต้นคอ/.test(`${symptomContext} ${lastMimiText} ${txt}`);
+  const { who, txt, hasImage, symptomContext, lastMimiText, lang } = params;
+  const isNeckPain = /ปวดคอ|ต้นคอ|neck|shoulder/i.test(`${symptomContext} ${lastMimiText} ${txt}`);
   const isFoodAsk =
-    hasImage || /อาหาร|กิน|ควรกิน|กินได้แค่ไหน|ของทอด|ของมัน|หวาน|เค็ม/.test(`${txt} ${symptomContext}`);
+    hasImage ||
+    /อาหาร|กิน|ควรกิน|กินได้แค่ไหน|ของทอด|ของมัน|หวาน|เค็ม|food|eat/i.test(`${txt} ${symptomContext}`);
+
+  if (lang === 'en') {
+    if (hasImage && isFoodAsk) {
+      const neckLine = isNeckPain
+        ? `Since ${who} currently has neck discomfort, Mimi recommends avoiding heavily fried, greasy, overly sweet, or salty foods right now, as heavy high-fat meals can cause sluggishness and poor sitting posture that strain the neck and shoulders further. If you want a taste, take a small portion of just one item and sip plain water.`
+        : `There are multiple foods shown in the image. For health and portion control, choose a modest portion of one item rather than having everything heavily at once, and drink enough water.`;
+      return `${neckLine}\n\nCould ${who} share a bit more about whether the neck stiffness is at the back of the neck or radiating toward the shoulder/arm, and how long it has been going on?`;
+    }
+    if (isNeckPain) {
+      return `For ${who}'s neck discomfort, try taking a break from looking down or staring at screens for long periods, move your neck gently and slowly, apply a warm compress to the neck and shoulders, and avoid heavy/greasy foods that may cause drowsiness or slouched posture.\n\nMay I ask a quick follow-up: do you have any numbness, pain radiating down the arm, or dizziness?`;
+    }
+    if (hasImage) {
+      return `Mimi has received ${who}'s photo. ${symptomContext ? `Keeping current context in mind (${symptomContext}), ` : ''}where do you feel discomfort right now, when did it start, and are there any other symptoms?`;
+    }
+    return `Mimi is listening to ${who}. Could you share when this started, how intense it feels, and whether there are any other symptoms?`;
+  }
 
   if (hasImage && isFoodAsk) {
     const neckLine = isNeckPain
@@ -87,7 +143,7 @@ function buildContextualFallbackReply(params: {
     return `${neckLine}\n\nขอซักอาการ${who}ต่ออีกนิดนะคะ ตอนนี้ปวดคอตึงตรงกลางต้นคอหรือร้าวไปบ่าไหล่/แขน และเริ่มปวดมานานแค่ไหนแล้วคะ?`;
   }
 
-  if (isNeckPain && /ทำไง|แก้ยังไง|กินอะไร|ช่วยยังไง|ต่อเนื่อง/.test(txt)) {
+  if (isNeckPain && /ทำไง|แก้ยังไง|กินอะไร|ช่วยยังไง|ต่อเนื่อง|ปวดคอ/.test(txt)) {
     return `สำหรับอาการปวดคอของ${who} ตอนนี้แนะนำให้พักการก้มหน้าหรือนั่งจ้องจอนาน ๆ ค่อย ๆ ขยับคอช้า ๆ ประคบอุ่นเบา ๆ แถวต้นคอและบ่าไหล่ และเลี่ยงอาหารของทอดของมันหรือของหนักที่ทำให้ง่วงซึม/นั่งผิดท่าค่ะ\n\nขอซักอาการเพิ่มหน่อยนะคะ ตอนนี้มีอาการชา ร้าวลงแขน หรือเวียนหัวร่วมด้วยไหมคะ?`;
   }
 
@@ -100,6 +156,7 @@ function buildContextualFallbackReply(params: {
 
 export default function MimiCompanionModule({ user, tabs }: Props) {
   const friendlyName = formatDirectAddress(user.displayName);
+  const [uiLang, setUiLang] = useState<UiLang>(() => detectPageLanguage());
   const [role, setRole] = useState(user.relationRole || 'friend');
   const [dept, setDept] = useState(DEPTS[0]);
   const [input, setInput] = useState('');
@@ -133,6 +190,32 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
   const key = `glife_mimi_v3_${user.id}`;
 
   useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const syncLang = () => {
+      const detected = detectPageLanguage();
+      setUiLang((prev) => (prev === detected ? prev : detected));
+    };
+    syncLang();
+
+    const observer = new MutationObserver(syncLang);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['lang'],
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    document.addEventListener('change', syncLang, true);
+    window.addEventListener('languagechange', syncLang);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('change', syncLang, true);
+      window.removeEventListener('languagechange', syncLang);
+    };
+  }, []);
+
+  useEffect(() => {
     try {
       const s = localStorage.getItem(key);
       if (s) {
@@ -150,12 +233,15 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       {
         id: 'w1',
         sender: 'mimi',
-        text: `สวัสดีค่ะ${friendlyName} มีมี่พร้อมซักอาการ วิเคราะห์ภาพ และดูแลสุขภาพให้แล้วนะคะ`,
-        provider: 'มีมี่ AI',
-        time: nowHM(),
+        text:
+          uiLang === 'en'
+            ? `Hello ${friendlyName}! Mimi is ready to check symptoms, analyze photos, and care for your health.`
+            : `สวัสดีค่ะ${friendlyName} มีมี่พร้อมซักอาการ วิเคราะห์ภาพ และดูแลสุขภาพให้แล้วนะคะ`,
+        provider: uiLang === 'en' ? 'Mimi AI' : 'มีมี่ AI',
+        time: formatTimeByLang(uiLang),
       },
     ]);
-  }, [key, friendlyName]);
+  }, [key, friendlyName, uiLang]);
 
   useEffect(() => {
     if (messages.length) {
@@ -192,7 +278,9 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       } catch {
         if (active) {
           setCamNote(
-            'เบราว์เซอร์ในแชต/WebView บล็อกกล้องสดค่ะ ให้กด "ถ่ายรูปมือถือ" / "เลือกรูป" หรือเปิดใน Chrome เพื่อใช้กล้องสดค่ะ'
+            uiLang === 'en'
+              ? 'Live camera is blocked in this browser/WebView. Use "Mobile Camera" / "Choose Photo" or open in Chrome.'
+              : 'เบราว์เซอร์ในแชต/WebView บล็อกกล้องสดค่ะ ให้กด "ถ่ายรูปมือถือ" / "เลือกรูป" หรือเปิดใน Chrome เพื่อใช้กล้องสดค่ะ'
           );
         }
       }
@@ -202,21 +290,28 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [camOpen, facing]);
+  }, [camOpen, facing, uiLang]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
     const triggerCareReminder = (awaySeconds: number) => {
+      const activeLang = detectPageLanguage();
+      const baseMsg = activeLang === 'en' ? AWAY_REMINDER_EN : AWAY_REMINDER_TH;
       const msg =
-        awaySeconds >= 10
-          ? `${friendlyName}ออกไปเล่นแอปอื่น ${awaySeconds} วินาทีแล้วนะคะ อย่าลืมแวะกลับมาดูแลตัวเอง ดื่มน้ำ พักสายตา และเช็กอาการกับมีมี่ด้วยนะคะ`
-          : `${friendlyName}สลับไปหน้าอื่นหรือแอปอื่นอยู่ใช่ไหมคะ อย่าลืมกลับมาดูแลสุขภาพและเช็กอาการกับมีมี่นะคะ`;
+        awaySeconds >= 10 && activeLang === 'th'
+          ? `${baseMsg} (${awaySeconds} วินาทีแล้วนะคะ)`
+          : awaySeconds >= 10 && activeLang === 'en'
+          ? `${baseMsg} (${awaySeconds}s away)`
+          : baseMsg;
+
       setAwayReminder(msg);
 
       try {
         if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-          new Notification('มีมี่ • กลับมาดูแลตัวเองนะคะ', { body: msg });
+          new Notification(activeLang === 'en' ? 'Mimi • Care Reminder' : 'มีมี่ • กลับมาดูแลตัวเองนะคะ', {
+            body: msg,
+          });
         }
       } catch {}
     };
@@ -243,7 +338,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('blur', onBlur);
     };
-  }, [friendlyName]);
+  }, []);
 
   const stopCam = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -286,6 +381,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
   };
 
   const speakMsg = (id: string, txt: string) => {
+    const activeLang = detectPageLanguage();
     setVoiceStatus(null);
     if (speakingId === id && isPlayingAudio) {
       stopAudio();
@@ -298,8 +394,9 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
     const fallbackTTS = () => {
       try {
         const u = new SpeechSynthesisUtterance(clean);
-        u.lang = 'th-TH';
-        const v = window.speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith('th'));
+        u.lang = activeLang === 'en' ? 'en-US' : 'th-TH';
+        const prefix = activeLang === 'en' ? 'en' : 'th';
+        const v = window.speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith(prefix));
         if (v) u.voice = v;
         u.onend = () => {
           setSpeakingId(null);
@@ -309,7 +406,9 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
           setSpeakingId(null);
           setIsPlayingAudio(false);
           setVoiceStatus(
-            'อุปกรณ์/เบราว์เซอร์นี้ไม่รองรับเสียงอ่านภาษาไทย (ลองเปิดใน Chrome หรือเพิ่มเสียงภาษาไทยในเครื่อง)'
+            activeLang === 'en'
+              ? 'Voice synthesis is unavailable on this browser/device.'
+              : 'อุปกรณ์/เบราว์เซอร์นี้ไม่รองรับเสียงอ่านภาษาไทย (ลองเปิดใน Chrome หรือเพิ่มเสียงภาษาไทยในเครื่อง)'
           );
         };
         window.speechSynthesis.speak(u);
@@ -318,7 +417,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         setIsPlayingAudio(false);
       }
     };
-    const a = new Audio(`/api/tts?lang=th&text=${encodeURIComponent(clean.slice(0, 400))}`);
+    const a = new Audio(`/api/tts?lang=${activeLang}&text=${encodeURIComponent(clean.slice(0, 400))}`);
     audioRef.current = a;
     a.onended = () => {
       setSpeakingId(null);
@@ -346,7 +445,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         .find((m) => m.sender === 'mimi' && m.text.trim())?.text ||
       '';
     if (!targetText) {
-      setVoiceStatus('ยังไม่มีข้อความของมีมี่ให้อ่านออกเสียงค่ะ');
+      setVoiceStatus(uiLang === 'en' ? 'No Mimi message to read aloud yet.' : 'ยังไม่มีข้อความของมีมี่ให้อ่านออกเสียงค่ะ');
       return;
     }
     speakMsg('top-audio', targetText);
@@ -358,20 +457,36 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
     if ((!txt && !img && !iotPayload) || sending) return;
     setAwayReminder(null);
 
+    const activeLang = detectPageLanguage();
+    setUiLang(activeLang);
+    const timeNow = formatTimeByLang(activeLang);
+
     const effectiveText =
       txt ||
       (img
-        ? 'ช่วยวิเคราะห์รูปภาพนี้ให้ต่อเนื่องกับอาการด้วยค่ะ ว่าควรกินไหมหรือกินได้แค่ไหน และช่วยซักอาการเพิ่มให้หน่อยค่ะ'
+        ? activeLang === 'en'
+          ? 'Please analyze this photo in continuity with my symptoms, advise whether/how much to eat if food is shown, and ask follow-up symptom questions.'
+          : 'ช่วยวิเคราะห์รูปภาพนี้ให้ต่อเนื่องกับอาการด้วยค่ะ ว่าควรกินไหมหรือกินได้แค่ไหน และช่วยซักอาการเพิ่มให้หน่อยค่ะ'
         : iotPayload
-        ? `ค่า IoT: ${iotPayload}`
+        ? activeLang === 'en'
+          ? `IoT reading: ${iotPayload}`
+          : `ค่า IoT: ${iotPayload}`
         : '');
 
     const uMsg: ChatMsg = {
       id: `u-${Date.now()}`,
       sender: 'user',
-      text: txt || (iotPayload ? `ค่า IoT: ${iotPayload}` : 'ส่งรูปให้มีมี่วิเคราะห์และซักอาการต่อเนื่อง'),
+      text:
+        txt ||
+        (iotPayload
+          ? activeLang === 'en'
+            ? `IoT reading: ${iotPayload}`
+            : `ค่า IoT: ${iotPayload}`
+          : activeLang === 'en'
+          ? 'Sent photo for Mimi to analyze and follow up on symptoms'
+          : 'ส่งรูปให้มีมี่วิเคราะห์และซักอาการต่อเนื่อง'),
       imagePreview: img || undefined,
-      time: nowHM(),
+      time: timeNow,
     };
 
     const hist = [...messages, uMsg].slice(-8).map((m) => ({ sender: m.sender, text: m.text }));
@@ -391,6 +506,8 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         body: JSON.stringify({
           userId: user.id,
           userName: friendlyName,
+          language: activeLang,
+          locale: activeLang === 'en' ? 'en-US' : 'th-TH',
           message: effectiveText,
           imageBase64: img,
           iotReading: iotPayload,
@@ -405,7 +522,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       const rawReply = String(d.reply || '').trim();
       const isGenericGreetingFallback =
         !rawReply ||
-        /วันนี้อารมณ์ดีไหมคะ|มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ/.test(rawReply);
+        /วันนี้อารมณ์ดีไหมคะ|มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ/i.test(rawReply);
 
       const finalText = isGenericGreetingFallback
         ? buildContextualFallbackReply({
@@ -414,6 +531,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
             hasImage: Boolean(img),
             symptomContext,
             lastMimiText,
+            lang: activeLang,
           })
         : sanitizeMimiReply(rawReply, friendlyName);
 
@@ -423,8 +541,12 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
           id: `m-${Date.now()}`,
           sender: 'mimi',
           text: sanitizeMimiReply(finalText, friendlyName),
-          provider: isGenericGreetingFallback ? 'มีมี่ • วิเคราะห์ต่อเนื่อง' : d.provider || 'มีมี่ AI',
-          time: nowHM(),
+          provider: isGenericGreetingFallback
+            ? activeLang === 'en'
+              ? 'Mimi • Continuous Care'
+              : 'มีมี่ • วิเคราะห์ต่อเนื่อง'
+            : d.provider || (activeLang === 'en' ? 'Mimi AI' : 'มีมี่ AI'),
+          time: timeNow,
         },
       ]);
     } catch {
@@ -434,6 +556,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         hasImage: Boolean(img),
         symptomContext,
         lastMimiText,
+        lang: activeLang,
       });
       setMessages((p) => [
         ...p,
@@ -441,8 +564,8 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
           id: `e-${Date.now()}`,
           sender: 'mimi',
           text: sanitizeMimiReply(fallbackText, friendlyName),
-          provider: 'โหมดดูแลต่อเนื่อง',
-          time: nowHM(),
+          provider: activeLang === 'en' ? 'Continuous Care Mode' : 'โหมดดูแลต่อเนื่อง',
+          time: timeNow,
         },
       ]);
     } finally {
@@ -521,7 +644,9 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         {awayReminder && (
           <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
             <div className="flex-1 min-w-[200px] leading-relaxed">
-              <span className="font-bold">แจ้งเตือนดูแลตัวเอง: </span>
+              <span className="font-bold">
+                {uiLang === 'en' ? 'Self-care reminder: ' : 'แจ้งเตือนดูแลตัวเอง: '}
+              </span>
               {awayReminder}
             </div>
             <div className="flex items-center gap-1.5">
@@ -745,7 +870,9 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
           ))}
           {sending && (
             <div className="text-xs text-slate-500 animate-pulse">
-              มีมี่กำลังวิเคราะห์และเตรียมคำถามซักอาการค่ะ...
+              {uiLang === 'en'
+                ? 'Mimi is analyzing and preparing follow-up questions...'
+                : 'มีมี่กำลังวิเคราะห์และเตรียมคำถามซักอาการค่ะ...'}
             </div>
           )}
           {voiceStatus && (
