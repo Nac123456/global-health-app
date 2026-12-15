@@ -894,7 +894,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
                 <div className="mt-1.5 flex items-center justify-between gap-3 text-[11px] text-slate-500">
                   <span>
                     {m.time}
-                    {m.sender === 'mimi' ?  • ${formatProviderBadge(m.provider, uiLang)} : ''}
+                    {m.sender === 'mimi' ? ` • ${formatProviderBadge(m.provider, uiLang)}` : ''}
                   </span>
                   {m.sender === 'mimi' && (
                     <button
