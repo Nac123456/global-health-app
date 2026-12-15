@@ -68,27 +68,73 @@ function sanitizeMimiReply(rawText: string, displayName: string): string {
     .trim();
 }
 
-function detectPageLanguage(): UiLang {
-  if (typeof document === 'undefined') return 'th';
+const LANG_STORAGE_KEY = 'glife_mimi_user_lang_v1';
 
-  const selects = Array.from(document.querySelectorAll('select'));
-  for (const sel of selects) {
-    const selectedOpt = sel.options[sel.selectedIndex];
-    const activeText = `${sel.value || ''} ${selectedOpt?.value || ''} ${selectedOpt?.textContent || ''}`
-      .trim()
-      .toLowerCase();
-    if (!activeText) continue;
-    if (/\bth\b|ไทย|thb/.test(activeText)) return 'th';
-    if (/^en\b|\ben-us\b|english\s*\(usd\)/i.test(activeText)) return 'en';
+function mapLocaleToUiLang(rawLocale: string): UiLang | null {
+  const norm = String(rawLocale || '').trim().toLowerCase();
+  if (!norm) return null;
+  if (norm === 'th' || norm.startsWith('th-') || norm.includes('ไทย') || norm.includes('thb')) {
+    return 'th';
+  }
+  if (norm === 'en' || norm.startsWith('en-') || norm.includes('english') || norm.includes('usd')) {
+    return 'en';
+  }
+  return 'en';
+}
+
+function getDeviceSystemLocale(): string {
+  if (typeof navigator === 'undefined') return 'th-TH';
+  if (Array.isArray(navigator.languages) && navigator.languages.length > 0) {
+    return String(navigator.languages[0] || navigator.language || 'th-TH');
+  }
+  return String(navigator.language || 'th-TH');
+}
+
+function getSavedUserLanguage(): UiLang | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === 'th' || saved === 'en') return saved;
+  } catch {}
+  return null;
+}
+
+function saveUserLanguage(lang: UiLang): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+  } catch {}
+}
+
+function detectPageLanguage(): UiLang {
+  const saved = getSavedUserLanguage();
+  if (saved) return saved;
+
+  if (typeof document !== 'undefined') {
+    const selects = Array.from(document.querySelectorAll('select'));
+    for (const sel of selects) {
+      const selectedOpt = sel.options[sel.selectedIndex];
+      const activeText = `${sel.value || ''} ${selectedOpt?.value || ''} ${selectedOpt?.textContent || ''}`
+        .trim()
+        .toLowerCase();
+      if (!activeText) continue;
+      if (/\bth\b|ไทย|thb/.test(activeText)) return 'th';
+      if (/^en\b|\ben-us\b|english\s*\(usd\)/i.test(activeText)) return 'en';
+    }
   }
 
-  const htmlLang = (document.documentElement.lang || '').toLowerCase();
-  if (htmlLang.startsWith('th')) return 'th';
-  if (htmlLang.startsWith('en')) return 'en';
+  const deviceLocale = getDeviceSystemLocale();
+  const mappedDevice = mapLocaleToUiLang(deviceLocale);
+  if (mappedDevice) return mappedDevice;
+
+  if (typeof document !== 'undefined') {
+    const htmlLang = (document.documentElement.lang || '').toLowerCase();
+    if (htmlLang.startsWith('th')) return 'th';
+    if (htmlLang.startsWith('en')) return 'en';
+  }
 
   return 'th';
 }
-
 function formatTimeByLang(lang: UiLang): string {
   try {
     return new Date().toLocaleTimeString(lang === 'en' ? 'en-US' : 'th-TH', {
