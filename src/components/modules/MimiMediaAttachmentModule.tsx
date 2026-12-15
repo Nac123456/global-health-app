@@ -15,6 +15,8 @@ interface Props {
   onAttachMedia: (media: MimiCapturedMedia) => void;
 }
 
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MB
+
 export default function MimiMediaAttachmentModule({ onAttachMedia }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -117,7 +119,14 @@ export default function MimiMediaAttachmentModule({ onAttachMedia }: Props) {
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setStatusMsg('ขนาดไฟล์เกิน 5 MB ค่ะ กรุณาเลือกไฟล์ที่เล็กลงหรือบีบอัดก่อนแนบนะคะ');
+      return;
+    }
+
     const nowIso = new Date().toISOString();
     const label = mediaNote.trim() || file.name;
 
@@ -141,14 +150,13 @@ export default function MimiMediaAttachmentModule({ onAttachMedia }: Props) {
       setStatusMsg(`แนบไฟล์ "${label}" เรียบร้อยแล้วค่ะ`);
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   return (
     <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-extrabold text-slate-800">
-          กล้องดูหน้า/อาการ & แนบรูป/ผลตรวจ
+          กล้องดูหน้า/อาการ & แนบรูป/ผลตรวจ (สูงสุด 5 MB)
         </span>
         <div className="flex flex-wrap gap-1.5">
           <button

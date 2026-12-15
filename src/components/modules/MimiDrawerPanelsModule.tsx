@@ -1,5 +1,6 @@
 ﻿'use client';
 import React, { useState } from 'react';
+import { glifeEncryptForDb } from '../core/GlifeGraphicTemplate';
 import MimiMediaAttachmentModule, { MimiCapturedMedia } from './MimiMediaAttachmentModule';
 import MimiVoiceBreathModule from './MimiVoiceBreathModule';
 import MimiVulnerableCareModule, { SignLanguageCard } from './MimiVulnerableCareModule';
@@ -45,6 +46,24 @@ export default function MimiDrawerPanelsModule({
     setActiveTab((prev) => (prev === tab ? 'none' : tab));
   };
 
+  const handleQuickMedicalNoteAttach = (docKind: 'ประวัติสุขภาพ' | 'ฟิล์ม/ผลตรวจ') => {
+    const nowIso = new Date().toISOString();
+    const label = `${docKind} (${new Date().toLocaleDateString('th-TH')})`;
+    const enc = glifeEncryptForDb(
+      JSON.stringify({ docKind, label, timestampIso: nowIso }),
+      { channel: 'MIMI-QUICK-DOC-ATTACH', guardToken: 'DORA-GUARD-000.5' }
+    );
+    onAttachMedia({
+      id: `DOC-${Date.now()}`,
+      sourceType: 'FILE_ATTACHMENT',
+      label,
+      previewUrl: '',
+      timestampIso: nowIso,
+      cipherMeta: enc.cipher,
+    });
+    setActiveTab('none');
+  };
+
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -69,7 +88,7 @@ export default function MimiDrawerPanelsModule({
               : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
           }`}
         >
-          เสียง • หายใจ • ลำโพง
+          เสียง • หายใจ • ลำโพง {speakerLoudEnabled ? '(เปิด)' : '(ปิด)'}
         </button>
 
         <button
@@ -81,7 +100,7 @@ export default function MimiDrawerPanelsModule({
               : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
           }`}
         >
-          กล้องดูหน้า • แนบรูป/ไฟล์
+          กล้อง • ประวัติ • ฟิล์ม/ไฟล์
         </button>
 
         <button
@@ -131,12 +150,30 @@ export default function MimiDrawerPanelsModule({
       )}
 
       {activeTab === 'camera' && (
-        <MimiMediaAttachmentModule
-          onAttachMedia={(media) => {
-            onAttachMedia(media);
-            setActiveTab('none');
-          }}
-        />
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5 px-1">
+            <button
+              type="button"
+              onClick={() => handleQuickMedicalNoteAttach('ประวัติสุขภาพ')}
+              className="px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition"
+            >
+              + แนบประวัติสุขภาพ
+            </button>
+            <button
+              type="button"
+              onClick={() => handleQuickMedicalNoteAttach('ฟิล์ม/ผลตรวจ')}
+              className="px-3 py-1.5 rounded-full text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 transition"
+            >
+              + แนบฟิล์ม/ผลตรวจ
+            </button>
+          </div>
+          <MimiMediaAttachmentModule
+            onAttachMedia={(media) => {
+              onAttachMedia(media);
+              setActiveTab('none');
+            }}
+          />
+        </div>
       )}
 
       {activeTab === 'teach' && (

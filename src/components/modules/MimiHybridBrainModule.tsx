@@ -36,6 +36,18 @@ const BRAIN_OPTIONS: Array<{ id: BrainSourceId; label: string }> = [
   { id: 'openai', label: 'OpenAI' },
 ];
 
+const DEPARTMENT_LABEL_MAP: Record<ProactiveFollowUp['department'], string> = {
+  emergency: 'ฉุกเฉิน / เฝ้าระวังเร่งด่วน',
+  cardio_respiratory: 'หัวใจและระบบหายใจ',
+  neuro_head: 'ระบบประสาท / ศีรษะ',
+  infectious_ent: 'ไข้ / ทางเดินหายใจ / หู คอ จมูก',
+  gi_abdomen: 'ทางเดินอาหาร',
+  msk_caregiver: 'กล้ามเนื้อ กระดูก ข้อ / ผู้ดูแล',
+  skin_wound: 'ผิวหนัง / แผล / ภาพถ่าย',
+  vitals_meds_herbs: 'สัญญาณชีพ / ยา / สมุนไพร',
+  nutrition_lifestyle: 'โภชนาการ / การนอน / ความรู้สึก',
+};
+
 export default function MimiHybridBrainModule({
   userId = 'USR-001',
   staffId = 'STAFF-001',
@@ -491,22 +503,39 @@ export default function MimiHybridBrainModule({
         />
 
         {activeFollowUp && (
-          <div className="p-3 rounded-2xl bg-amber-50/90 border border-amber-200 space-y-1 text-xs text-slate-900">
+          <div className="p-3 rounded-2xl bg-amber-50/90 border border-amber-200 space-y-1.5 text-xs text-slate-900">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-extrabold text-amber-950">{activeFollowUp.headline}</span>
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span className="font-extrabold text-amber-950">{activeFollowUp.headline}</span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-200/80 text-[10px] font-bold text-amber-950">
+                  {DEPARTMENT_LABEL_MAP[activeFollowUp.department]}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setActiveFollowUp(null)}
-                className="text-[11px] font-bold text-amber-800"
+                className="text-[11px] font-bold text-amber-800 shrink-0"
               >
                 ปิด
               </button>
             </div>
-            <ul className="list-disc pl-4 space-y-0.5">
-              {activeFollowUp.questions.map((qText) => (
-                <li key={qText}>{qText}</li>
-              ))}
-            </ul>
+
+            {activeFollowUp.questions.length > 0 && (
+              <ul className="list-disc pl-4 space-y-0.5">
+                {activeFollowUp.questions.map((qText) => (
+                  <li key={qText}>{qText}</li>
+                ))}
+              </ul>
+            )}
+
+            {activeFollowUp.careTips.length > 0 && (
+              <div className="pt-1 border-t border-amber-200/80 space-y-0.5 text-amber-950">
+                {activeFollowUp.careTips.map((tip) => (
+                  <div key={tip}>• {tip}</div>
+                ))}
+              </div>
+            )}
+
             {activeFollowUp.urgentHint && (
               <div className="font-bold text-rose-700">{activeFollowUp.urgentHint}</div>
             )}
@@ -580,4 +609,3 @@ export default function MimiHybridBrainModule({
     </GlifeGraphicTemplate>
   );
 }
-

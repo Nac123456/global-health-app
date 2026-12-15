@@ -1,5 +1,5 @@
 ﻿'use client';
-import React from 'react';
+import React, { useState } from 'react';
 import { glifeDecryptFromDb } from '../core/GlifeGraphicTemplate';
 
 export interface MimiHybridMessage {
@@ -24,6 +24,25 @@ export default function MimiChatStreamModule({
   isSending,
   onSpeakMessage,
 }: Props) {
+  const [activeSpeakingId, setActiveSpeakingId] = useState<string | null>(null);
+
+  const handleToggleSpeak = (msgId: string, plainText: string) => {
+    if (activeSpeakingId === msgId) {
+      try {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+      } catch {
+        // กันเออเร่อเสียง
+      }
+      setActiveSpeakingId(null);
+      return;
+    }
+
+    setActiveSpeakingId(msgId);
+    onSpeakMessage(plainText);
+  };
+
   return (
     <div
       aria-live="polite"
@@ -32,6 +51,8 @@ export default function MimiChatStreamModule({
       {messages.map((item) => {
         const plainText = glifeDecryptFromDb(item.cipherText);
         const isMimi = item.sender === 'mimi';
+        const isSpeakingThis = activeSpeakingId === item.id;
+
         return (
           <div
             key={item.id}
@@ -67,10 +88,14 @@ export default function MimiChatStreamModule({
                 {isMimi && (
                   <button
                     type="button"
-                    onClick={() => onSpeakMessage(plainText)}
-                    className="px-2 py-0.5 rounded-full bg-[#06C755]/15 hover:bg-[#06C755]/25 text-[#06C755] font-bold"
+                    onClick={() => handleToggleSpeak(item.id, plainText)}
+                    className={`px-2 py-0.5 rounded-full font-bold transition ${
+                      isSpeakingThis
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-[#06C755]/15 hover:bg-[#06C755]/25 text-[#06C755]'
+                    }`}
                   >
-                    ลำโพงฟัง
+                    {isSpeakingThis ? 'หยุดฟัง' : 'ลำโพงฟัง'}
                   </button>
                 )}
               </div>

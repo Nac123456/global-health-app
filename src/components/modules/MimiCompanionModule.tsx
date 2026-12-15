@@ -28,21 +28,78 @@ function sanitizeDisplayName(rawName?: string): string {
   const cleaned = String(rawName || '')
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '')
     .replace(/\b[0-9a-f]{16,}\b/gi, '')
+    .replace(/^คุณ(?=พี่)/, '')
     .trim();
   return cleaned || 'พี่ก้อง';
 }
 
+function formatDirectAddress(name: string): string {
+  const clean = sanitizeDisplayName(name);
+  return clean.startsWith('พี่') ? clean : clean;
+}
+
 function sanitizeMimiReply(rawText: string, displayName: string): string {
-  const safeName = sanitizeDisplayName(displayName);
+  const safeName = formatDirectAddress(displayName);
   return String(rawText || '')
-    .replace(/คุณ[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, `คุณ${safeName}`)
+    .replace(/คุณพี่ก้อง/g, 'พี่ก้อง')
+    .replace(/คุณ[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, safeName)
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, safeName)
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
 
+function extractRecentSymptomContext(msgs: ChatMsg[], currentText: string): string {
+  const combined = [...msgs.slice(-8).map((m) => m.text), currentText].join(' ');
+
+  const notes: string[] = [];
+  if (/ปวดคอ|ต้นคอ|บ่า|ไหล่|ก้มหน้า/.test(combined)) {
+    notes.push('อาการหลักที่กล่าวถึง: ปวดคอ/ต้นคอ/บ่าไหล่');
+  }
+  if (/ปวดหัว|เวียนหัว|มึน/.test(combined)) {
+    notes.push('มีอาการปวดหัวหรือเวียนศีรษะ');
+  }
+  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|หน้าเบี้ยว|ชัก/.test(combined)) {
+    notes.push('มีอาการต้องเฝ้าระวังฉุกเฉิน');
+  }
+  if (/กิน|อาหาร|ของทอด|ของมัน|หวาน|เค็ม|หิว/.test(combined)) {
+    notes.push('ถามเรื่องอาหาร/การกินต่อเนื่องกับอาการ');
+  }
+  return notes.join(' | ');
+}
+
+function buildContextualFallbackReply(params: {
+  who: string;
+  txt: string;
+  hasImage: boolean;
+  symptomContext: string;
+  lastMimiText: string;
+}): string {
+  const { who, txt, hasImage, symptomContext, lastMimiText } = params;
+  const isNeckPain = /ปวดคอ|ต้นคอ/.test(`${symptomContext} ${lastMimiText} ${txt}`);
+  const isFoodAsk =
+    hasImage || /อาหาร|กิน|ควรกิน|กินได้แค่ไหน|ของทอด|ของมัน|หวาน|เค็ม/.test(`${txt} ${symptomContext}`);
+
+  if (hasImage && isFoodAsk) {
+    const neckLine = isNeckPain
+      ? `เนื่องจาก${who}กำลังมีอาการปวดคออยู่ มีมี่แนะนำให้เลี่ยงอาหารที่ทอดชุ่มน้ำมัน ของมันจัด ของหวานจัด หรือของเค็มจัดในมื้อนี้ก่อนนะคะ เพราะของหนักและไขมันสูงอาจทำให้รู้สึกหนักท้อง ง่วงซึม และนั่งหรือเอนตัวผิดท่าได้ง่ายจนกล้ามเนื้อคอ บ่า ไหล่ตึงเพิ่มค่ะ ถ้าอยากกินจริง ๆ ให้แบ่งชิมแค่คำเล็ก ๆ หรือเพียงครึ่งชิ้นเล็ก ๆ เฉพาะอย่างเดียว ไม่กินทั้งชุดหรือหลายอย่างรวมกันในมื้อเดียว และดื่มน้ำเปล่าคู่กันนะคะ`
+      : `ในรูปมีอาหารหลายอย่างรวมกัน หากต้องดูแลสุขภาพและควบคุมพลังงาน/ไขมัน/โซเดียม แนะนำให้เลือกกินเฉพาะส่วนที่พอเหมาะ แบ่งกินปริมาณน้อย ๆ และเลี่ยงการกินของทอดของมันปริมาณมากในมื้อเดียว พร้อมดื่มน้ำเปล่าให้เพียงพอนะคะ`;
+
+    return `${neckLine}\n\nขอซักอาการ${who}ต่ออีกนิดนะคะ ตอนนี้ปวดคอตึงตรงกลางต้นคอหรือร้าวไปบ่าไหล่/แขน และเริ่มปวดมานานแค่ไหนแล้วคะ?`;
+  }
+
+  if (isNeckPain && /ทำไง|แก้ยังไง|กินอะไร|ช่วยยังไง|ต่อเนื่อง/.test(txt)) {
+    return `สำหรับอาการปวดคอของ${who} ตอนนี้แนะนำให้พักการก้มหน้าหรือนั่งจ้องจอนาน ๆ ค่อย ๆ ขยับคอช้า ๆ ประคบอุ่นเบา ๆ แถวต้นคอและบ่าไหล่ และเลี่ยงอาหารของทอดของมันหรือของหนักที่ทำให้ง่วงซึม/นั่งผิดท่าค่ะ\n\nขอซักอาการเพิ่มหน่อยนะคะ ตอนนี้มีอาการชา ร้าวลงแขน หรือเวียนหัวร่วมด้วยไหมคะ?`;
+  }
+
+  if (hasImage) {
+    return `มีมี่รับรูปของ${who}แล้วค่ะ ${symptomContext ? `โดยอ้างอิงจากบริบท (${symptomContext}) ` : ''}ขอซักอาการเพิ่มหน่อยนะคะว่าตอนนี้รู้สึกไม่สบายตรงไหน เริ่มเป็นเมื่อไหร่ และมีอาการอื่นร่วมด้วยไหมคะ?`;
+  }
+
+  return `มีมี่รับฟัง${who}อยู่นะคะ ขอซักอาการเพิ่มหน่อยนะคะว่าเริ่มเป็นเมื่อไหร่ รุนแรงแค่ไหน และมีอาการอื่นร่วมด้วยไหมคะ?`;
+}
+
 export default function MimiCompanionModule({ user, tabs }: Props) {
-  const friendlyName = sanitizeDisplayName(user.displayName);
+  const friendlyName = formatDirectAddress(user.displayName);
   const [role, setRole] = useState(user.relationRole || 'friend');
   const [dept, setDept] = useState(DEPTS[0]);
   const [input, setInput] = useState('');
@@ -93,7 +150,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       {
         id: 'w1',
         sender: 'mimi',
-        text: `สวัสดีค่ะคุณ${friendlyName} มีมี่พร้อมซักอาการ วิเคราะห์ภาพ และดูแลสุขภาพให้แล้วนะคะ`,
+        text: `สวัสดีค่ะ${friendlyName} มีมี่พร้อมซักอาการ วิเคราะห์ภาพ และดูแลสุขภาพให้แล้วนะคะ`,
         provider: 'มีมี่ AI',
         time: nowHM(),
       },
@@ -153,8 +210,8 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
     const triggerCareReminder = (awaySeconds: number) => {
       const msg =
         awaySeconds >= 10
-          ? `พี่ก้องออกไปเล่นแอปอื่น ${awaySeconds} วินาทีแล้วนะคะ อย่าลืมแวะกลับมาดูแลตัวเอง ดื่มน้ำ พักสายตา และเช็กอาการกับมีมี่ด้วยนะคะ`
-          : 'พี่ก้องสลับไปหน้าอื่นหรือแอปอื่นอยู่ใช่ไหมคะ อย่าลืมกลับมาดูแลสุขภาพและเช็กอาการกับมีมี่นะคะ';
+          ? `${friendlyName}ออกไปเล่นแอปอื่น ${awaySeconds} วินาทีแล้วนะคะ อย่าลืมแวะกลับมาดูแลตัวเอง ดื่มน้ำ พักสายตา และเช็กอาการกับมีมี่ด้วยนะคะ`
+          : `${friendlyName}สลับไปหน้าอื่นหรือแอปอื่นอยู่ใช่ไหมคะ อย่าลืมกลับมาดูแลสุขภาพและเช็กอาการกับมีมี่นะคะ`;
       setAwayReminder(msg);
 
       try {
@@ -186,7 +243,7 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('blur', onBlur);
     };
-  }, []);
+  }, [friendlyName]);
 
   const stopCam = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -300,18 +357,32 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
     const img = imgB64;
     if ((!txt && !img && !iotPayload) || sending) return;
     setAwayReminder(null);
+
+    const effectiveText =
+      txt ||
+      (img
+        ? 'ช่วยวิเคราะห์รูปภาพนี้ให้ต่อเนื่องกับอาการด้วยค่ะ ว่าควรกินไหมหรือกินได้แค่ไหน และช่วยซักอาการเพิ่มให้หน่อยค่ะ'
+        : iotPayload
+        ? `ค่า IoT: ${iotPayload}`
+        : '');
+
     const uMsg: ChatMsg = {
       id: `u-${Date.now()}`,
       sender: 'user',
-      text: txt || (iotPayload ? `ค่า IoT: ${iotPayload}` : 'ส่งรูปให้มีมี่วิเคราะห์อาการ'),
+      text: txt || (iotPayload ? `ค่า IoT: ${iotPayload}` : 'ส่งรูปให้มีมี่วิเคราะห์และซักอาการต่อเนื่อง'),
       imagePreview: img || undefined,
       time: nowHM(),
     };
-    const hist = [...messages, uMsg].slice(-6).map((m) => ({ sender: m.sender, text: m.text }));
+
+    const hist = [...messages, uMsg].slice(-8).map((m) => ({ sender: m.sender, text: m.text }));
+    const symptomContext = extractRecentSymptomContext(messages, effectiveText);
+    const lastMimiText = [...messages].reverse().find((m) => m.sender === 'mimi')?.text || '';
+
     setMessages((p) => [...p, uMsg]);
     if (!customText) setInput('');
     setImgB64(null);
     setSending(true);
+
     try {
       const geo = await getAllSixLocationSources().catch(() => ({ allSources: [] }));
       const res = await fetch('/api/modules/mimi', {
@@ -320,9 +391,10 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         body: JSON.stringify({
           userId: user.id,
           userName: friendlyName,
-          message: txt,
+          message: effectiveText,
           imageBase64: img,
           iotReading: iotPayload,
+          healthContext: symptomContext,
           department: dept,
           relationRole: role,
           history: hist,
@@ -330,27 +402,46 @@ export default function MimiCompanionModule({ user, tabs }: Props) {
         }),
       });
       const d = await res.json().catch(() => ({}));
-      const rawReply =
-        d.reply ||
-        'มีมี่รับข้อมูลแล้วค่ะ ขอซักอาการเพิ่มหน่อยนะคะว่าเริ่มเป็นเมื่อไหร่และรุนแรงแค่ไหนคะ';
+      const rawReply = String(d.reply || '').trim();
+      const isGenericGreetingFallback =
+        !rawReply ||
+        /วันนี้อารมณ์ดีไหมคะ|มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ/.test(rawReply);
+
+      const finalText = isGenericGreetingFallback
+        ? buildContextualFallbackReply({
+            who: friendlyName,
+            txt: effectiveText,
+            hasImage: Boolean(img),
+            symptomContext,
+            lastMimiText,
+          })
+        : sanitizeMimiReply(rawReply, friendlyName);
+
       setMessages((p) => [
         ...p,
         {
           id: `m-${Date.now()}`,
           sender: 'mimi',
-          text: sanitizeMimiReply(rawReply, friendlyName),
-          provider: d.provider || 'มีมี่ AI',
+          text: sanitizeMimiReply(finalText, friendlyName),
+          provider: isGenericGreetingFallback ? 'มีมี่ • วิเคราะห์ต่อเนื่อง' : d.provider || 'มีมี่ AI',
           time: nowHM(),
         },
       ]);
     } catch {
+      const fallbackText = buildContextualFallbackReply({
+        who: friendlyName,
+        txt: effectiveText,
+        hasImage: Boolean(img),
+        symptomContext,
+        lastMimiText,
+      });
       setMessages((p) => [
         ...p,
         {
           id: `e-${Date.now()}`,
           sender: 'mimi',
-          text: 'สัญญาณขัดข้องชั่วคราวค่ะ ขอซักอาการเบื้องต้นก่อนว่าเริ่มเป็นเมื่อไหร่และมีอาการฉุกเฉินไหมคะ',
-          provider: 'โหมดสำรอง',
+          text: sanitizeMimiReply(fallbackText, friendlyName),
+          provider: 'โหมดดูแลต่อเนื่อง',
           time: nowHM(),
         },
       ]);

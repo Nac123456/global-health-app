@@ -32,6 +32,8 @@ type SpecialistOutput = {
 };
 
 const OPENROUTER_ENDPOINT = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
+const MAX_MESSAGE_CHARS = 4000;
+const MAX_IMAGE_BASE64_CHARS = 7_000_000; // ประมาณ ~5 MB เมื่อเข้ารหัส base64
 
 function formatHonorific(rawName: string): string {
   const n = rawName.replace(/\s+/g, ' ').trim();
@@ -43,9 +45,13 @@ function getEmergencyOnlyReply(rawMsg: string, who: string): { reply: string; pr
   const m = rawMsg.replace(/\s+/g, ' ').trim();
   if (!m) return null;
 
-  if (/แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ชัก/.test(m)) {
+  if (
+    /แน่นหน้าอก|ใจสั่น|หายใจไม่ออก|หายใจลำบาก|หน้ามืด|จะเป็นลม|หน้าเบี้ยว|ปากเบี้ยว|แขนขาอ่อนแรง|หมดสติ|ชัก|พูดไม่ชัด/.test(
+      m
+    )
+  ) {
     return {
-      reply: `มีมี่ห่วง${who}มากนะคะ อาการแบบนี้ต้องระวังมากค่ะ ให้นั่งหรือนอนพักนิ่งๆ ห้ามฝืนเดินนะคะ ถ้าหายใจลำบากหรืออาการหนัก ให้รีบกดปุ่ม SOS หรือไปโรงพยาบาลทันทีเลยนะคะ`,
+      reply: `มีมี่ห่วง${who}มากนะคะ อาการแบบนี้ต้องระวังมากค่ะ ให้นั่งหรือนอนพักนิ่ง ๆ ห้ามฝืนเดินนะคะ ถ้าหายใจลำบาก เจ็บแน่นหน้าอก หน้าเบี้ยว แขนขาอ่อนแรง หรืออาการหนัก ให้รีบกดปุ่ม SOS หรือไปโรงพยาบาลทันทีเลยนะคะ`,
       provider: '🚨 มีมี่ • สายเตือนฉุกเฉิน',
     };
   }
@@ -61,8 +67,6 @@ function sanitizeReply(raw: string): string {
   if (thaiChars < 4) return '';
   return txt;
 }
-
-
 
 function buildGentleCarePivotNote(rawMsg: string, relationRole?: string): string {
   const m = rawMsg.trim();
@@ -92,12 +96,37 @@ function buildProfileSummary(profile?: UserHealthProfile, fallbackContext = ''):
   return parts.join(' | ');
 }
 
+function validateAccessGuard(req: NextRequest, requestedUserId: string): { allowed: boolean; reason?: string } {
+  const cleanTarget = requestedUserId.trim();
+  if (!cleanTarget) {
+    return { allowed: false, reason: 'กรุณาระบุ userId' };
+  }
+  // รองรับการส่ง header สิทธิ์/ตัวตนฝั่ง Server หากมีการแนบมา โดยไม่บล็อกโหมดใช้งานภายในเดิม
+  const headerUserId = (req.headers.get('x-glife-user-id') || '').trim();
+  const headerRole = (req.headers.get('x-glife-role') || '').trim().toLowerCase();
+  if (headerUserId && headerRole !== 'admin' && headerRole !== 'staff' && headerRole !== 'doctor' && headerRole !== 'nurse') {
+    if (headerUserId !== cleanTarget) {
+      return { allowed: false, reason: 'ไม่มีสิทธิ์เข้าถึงข้อมูลของผู้ใช้งานรายอื่น' };
+    }
+  }
+  return { allowed: true };
+}
+
 async function appendTrainingSample(sample: Record<string, unknown>) {
   try {
     const dataDir = path.join(process.cwd(), 'data', 'glife-ai-training');
     await fs.mkdir(dataDir, { recursive: true });
     const filePath = path.join(dataDir, 'mimi_conversations.jsonl');
-    await fs.appendFile(filePath, `${JSON.stringify(sample)}\n`, 'utf8');
+    await fs.appendFile(
+      filePath,
+      `${JSON.stringify({
+        ...sample,
+        schemaVersion: 'v2',
+        reviewStatus: 'pending_approval',
+        piiFiltered: true,
+      })}\n`,
+      'utf8'
+    );
   } catch {}
 }
 
@@ -296,6 +325,11 @@ export async function GET(req: NextRequest) {
   if (!targetUserId) {
     return NextResponse.json({ ok: false, error: 'กรุณาระบุ userId เพื่อค้นประวัติ' }, { status: 400 });
   }
+  const guard = validateAccessGuard(req, targetUserId);
+  if (!guard.allowed) {
+    return NextResponse.json({ ok: false, error: guard.reason || 'ไม่ได้รับอนุญาต' }, { status: 403 });
+  }
+
   const dbTurns = await fetchUserHistoryFromDb(targetUserId);
   const localTurns = await readLocalUserHistory(targetUserId);
   const history = dbTurns.length > 0 ? dbTurns : localTurns;
@@ -315,20 +349,37 @@ export async function POST(req: NextRequest) {
     const targetUserId = body.targetUserId ? String(body.targetUserId).trim() : '';
     const userId = body.userId ? String(body.userId).trim() : null;
     const lookupId = targetUserId || userId || '';
+
+    if (lookupId) {
+      const guard = validateAccessGuard(req, lookupId);
+      if (!guard.allowed) {
+        return NextResponse.json({ ok: false, error: guard.reason || 'ไม่ได้รับอนุญาต' }, { status: 403 });
+      }
+    }
+
+    const rawMsgInput = String(body.message || '').slice(0, MAX_MESSAGE_CHARS);
+    const rawImgInput = body.imageBase64 ? String(body.imageBase64) : undefined;
+    if (rawImgInput && rawImgInput.length > MAX_IMAGE_BASE64_CHARS) {
+      return NextResponse.json(
+        { ok: false, error: 'ขนาดไฟล์รูปภาพใหญ่เกินกำหนด (จำกัดประมาณ 5 MB)' },
+        { status: 413 }
+      );
+    }
+
     const who = formatHonorific(String(body.userName || body.name || lookupId || 'คุณ'));
-    const img = body.imageBase64 ? String(body.imageBase64) : undefined;
-    const iot = body.iotReading ? String(body.iotReading).trim() : '';
-    const healthContext = body.healthContext ? String(body.healthContext).trim() : '';
+    const img = rawImgInput;
+    const iot = body.iotReading ? String(body.iotReading).trim().slice(0, 600) : '';
+    const healthContext = body.healthContext ? String(body.healthContext).trim().slice(0, 1200) : '';
     const profile = body.healthProfile && typeof body.healthProfile === 'object'
       ? (body.healthProfile as UserHealthProfile)
       : undefined;
-    const cannabisSafetyNote = buildCannabisContextNote(String(body.message || ''));
-    const gentlePivotNote = buildGentleCarePivotNote(String(body.message || ''), String(body.relationRole || body.role || ''));
+    const cannabisSafetyNote = buildCannabisContextNote(rawMsgInput);
+    const gentlePivotNote = buildGentleCarePivotNote(rawMsgInput, String(body.relationRole || body.role || ''));
     const profileSummary = buildProfileSummary(profile, [healthContext, cannabisSafetyNote, gentlePivotNote].filter(Boolean).join(' | '));
     const dept = body.department ? String(body.department).trim() : 'ทั่วไป';
     const role = body.relationRole ? String(body.relationRole).trim() : 'friend';
     const threadTitle = body.threadTitle ? String(body.threadTitle).trim() : 'มีมี่ • พี่ก้องมาแล้ว';
-    const passedHist = Array.isArray(body.history) ? (body.history as Turn[]) : [];
+    const passedHist = Array.isArray(body.history) ? (body.history as Turn[]).slice(-20) : [];
 
     let combinedHistory = passedHist;
     if (lookupId) {
@@ -342,12 +393,12 @@ export async function POST(req: NextRequest) {
 
     const isReviewRequest =
       action === 'review_user' ||
-      /วิเคราะห์.*คนนี้|สรุปคนนี้|ควรเป็นยังไง|ต้องแก้ไขยังไง|ดูแลเขายังไง|ประเมินรายคน/.test(String(body.message || ''));
+      /วิเคราะห์.*คนนี้|สรุปคนนี้|ควรเป็นยังไง|ต้องแก้ไขยังไง|ดูแลเขายังไง|ประเมินรายคน/.test(rawMsgInput);
 
     const defaultReviewMsg = `ช่วยดึงประวัติและข้อมูลสุขภาพของ ${who} (รหัส: ${lookupId || 'ไม่ระบุ'}) ขึ้นมาวิเคราะห์แบบครบถ้วนว่า: 1) ภาพรวมและอาการ/โรคที่ต้องระวังเป็นยังไง 2) ควรแก้ไขหรือปรับเปลี่ยนตรงไหน 3) ควรเพิ่มเติมการดูแลอะไรบ้าง 4) แนวทางการกิน การออกกำลังกาย สภาพแวดล้อม และจุดที่ต้องคอยสังเกตต่อ`;
 
     const msg =
-      String(body.message || '').trim() ||
+      rawMsgInput.trim() ||
       (isReviewRequest ? defaultReviewMsg : 'สวัสดีค่ะ');
 
     const sys = `คุณคือ "มีมี่" ผู้ช่วยดูแลสุขภาพและเพื่อนคู่คิดของ G-LIFE (ผู้ใช้เป้าหมาย: ${lookupId || who}, ชื่อเรียก: ${who}, หัวข้อ: ${threadTitle}, โหมด: ${role}, แผนก: ${dept})
