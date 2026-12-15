@@ -77,6 +77,8 @@ function normalizeTyposForTriage(raw: string): string {
     .replace(/ม่ายมีแรง|ไมมีแรง|ไม่มีแรว|อ่อนแรว|หมดแรว/g, 'ไม่มีแรง')
     .replace(/เวียนห้ว|มึนห้ว|วิงเวียนๆ+/g, 'เวียนหัว')
     .replace(/ทำงัย|ทำงาย|ทำงัยดี|ทำงายดี/g, 'ทำไง')
+    .replace(/คถ|คิดถุง|คิดถึงๆ+/g, 'คิดถึง')
+    .replace(/^คับ$|^ครับๆ+$|^ค๊าบ$/i, 'ครับ')
     .replace(/ปวด{2,}/g, 'ปวด');
 
   return t.replace(/\s+/g, ' ').trim();
@@ -98,7 +100,7 @@ function hasExplicitHealthOrSymptomCue(cleanText: string): boolean {
 function isAffectionOrCasualChat(cleanText: string): boolean {
   const t = cleanText.trim();
   if (!t) return false;
-  if (/คิดถึง|คุยกันหน่อย|คุยเล่น|คุยแบบปกติ|อยากคุย|มาคุยกัน|ชวนคุย|ไม่มีเพื่อน|เหงา|ไม่มีไข้|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ชิลๆ|ว่างๆ|เล่าให้ฟัง|งอน|น้อยใจ|เหนื่อยใจ|เบื่อๆ/i.test(t)) {
+  if (/คิดถึง|คุยกันหน่อย|คุยเล่น|คุยแบบปกติ|อยากคุย|มาคุยกัน|คุย|ชวนคุย|ไม่มีเพื่อน|เหงา|ไม่มีไข้|ไม่ได้ป่วย|ไม่ป่วย|สบายดี|ชิลๆ|ว่างๆ|เล่าให้ฟัง|งอน|น้อยใจ|เหนื่อยใจ|เบื่อๆ|อารมณ์ดี|ดีใจ|ครับ/i.test(t)) {
     return true;
   }
   return !hasExplicitHealthOrSymptomCue(t) && !isGreetingOrNameOnly(t);
@@ -152,11 +154,26 @@ function extractCoreSymptomLabel(text: string): string {
   return '';
 }
 
+function dedupeRecentTurns(hist: Turn[]): Turn[] {
+  const seen = new Set<string>();
+  const out: Turn[] = [];
+  for (const t of hist || []) {
+    const sender = String(t.sender || '');
+    const text = normalizeTyposForTriage(String(t.text || ''));
+    if (!text) continue;
+    const key = `${sender}::${text}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...t, text });
+  }
+  return out;
+}
+
 function buildVoiceToneGuidance(member?: MemberVoiceProfile): { voiceHint: string; voiceBadge: string } {
   if (!member) {
     return {
-      voiceHint: 'โทนเสียง: อ่อนโยน นุ่มนวล เป็นกันเอง พูดชัด ฟังสบาย ไม่รีบเร่ง',
-      voiceBadge: 'เสียงนุ่มนวลเป็นกันเอง',
+      voiceHint: 'โทนเสียง: อ่อนโยน นุ่มนวล สดใส เป็นกันเอง พูดชัด ฟังสบาย ไม่แข็งเป็นหุ่นยนต์',
+      voiceBadge: 'เสียงละมุนเป็นกันเอง',
     };
   }
 
@@ -207,7 +224,7 @@ function buildAbsenceGreetingReply(
   const isLongAway = awayDays >= 2 || role === 'away_check';
   const symptomFollowUp = prevContext
     ? `แล้วเรื่อง "${prevContext}" ของวันก่อนเป็นยังไงบ้างคะ`
-    : 'วันนี้อารมณ์ดีไหมคะ หรือมีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ';
+    : 'วันนี้อารมณ์ดีไหมคะ หรือวันนี้มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ';
 
   if (isLongAway) {
     if (/lover|partner|crush/i.test(role)) {
@@ -225,7 +242,7 @@ function buildAbsenceGreetingReply(
     return `เฮ้ย หายไปเลยนะเนี่ย สบายดีไหม ช่วงนี้เป็นยังไงบ้าง พักผ่อนพอเปล่าคะ ${symptomFollowUp}`;
   }
 
-  return `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้พร้อมคุยกับ${who}แบบสบายๆ แล้วนะคะ วันนี้อารมณ์ดีไหมคะ หรือมีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ`;
+  return `สวัสดีค่ะ${who} มีมี่อยู่ตรงนี้พร้อมคุยกับ${who}แบบสบายๆ แล้วนะคะ วันนี้อารมณ์ดีไหมคะ หรือวันนี้มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ`;
 }
 
 function buildQuickReplies(prevContext: string, isGreeting: boolean, isCasualChat: boolean): string[] {
@@ -288,6 +305,14 @@ function buildCasualCompanionReply(who: string, clean: string, hist: Turn[]): st
     return options.find((o) => !recentMimiText.includes(o.slice(0, 18))) || options[0];
   }
 
+  if (/อารมณ์ดี|ดีใจ/.test(clean)) {
+    const options = [
+      `ดีใจด้วยนะคะ${who} อารมณ์ดีแบบนี้มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ มีมี่รอฟังอยู่นะ`,
+      `ฟังแล้วชื่นใจตามเลยค่ะ${who} วันนี้มีเรื่องอะไรที่ทำให้ยิ้มได้เล่าให้มีมี่ฟังได้เลยนะคะ`,
+    ];
+    return options.find((o) => !recentMimiText.includes(o.slice(0, 18))) || options[0];
+  }
+
   const generalOptions = [
     `ได้เลยค่ะ${who} วันนี้อารมณ์ดีไหมคะ หรือวันนี้มีเรื่องดีๆ อะไรจะเล่าให้มีมี่ฟังไหมคะ`,
     `ยินดีเลยค่ะ${who} คุยกันแบบสบายๆ ชิลๆ เลยค่ะ วันนี้อยากเล่าเรื่องดีๆ เรื่องงาน หรือเรื่องอะไรที่ทำให้ยิ้มได้ให้มีมี่ฟังไหมคะ`,
@@ -303,6 +328,9 @@ function detectHumanMoodAndUrgency(cleanText: string): string {
   }
   if (/งอน|น้อยใจ/.test(cleanText)) {
     return 'กำลังงอนหรือน้อยใจ ต้องการน้ำเสียงละมุน เอาใจใส่ และชวนคุยให้สบายใจขึ้น';
+  }
+  if (/อารมณ์ดี|ดีใจ/.test(cleanText)) {
+    return 'อารมณ์ดี/สดใส ต้องการน้ำเสียงร่าเริง เป็นกันเอง และชวนคุยเรื่องดีๆ ต่อ';
   }
   if (/กลัว|กังวล|เครียด|ไม่ไหว|ท้อ|ปวดมาก|มากๆ|ไม่หาย|เหนื่อยใจ/.test(cleanText)) {
     return 'กังวลหรือเหนื่อยใจ ต้องการน้ำเสียงอ่อนโยน ปลอบใจ และเข้าใจความรู้สึก';
@@ -321,7 +349,8 @@ function detectHumanMoodAndUrgency(cleanText: string): string {
 
 function formatHonorific(rawName: string): string {
   const n = stripUuid(rawName);
-  if (!n || n === 'คุณ') return 'คุณพี่ก้อง';
+  if (!n || n === 'คุณ' || /^kong$/i.test(n)) return 'คุณพี่ก้อง';
+  if (/^คุณ\s*kong$/i.test(n)) return 'คุณพี่ก้อง';
   return n.startsWith('คุณ') || n.startsWith('พี่') ? n : `คุณ${n}`;
 }
 
@@ -505,9 +534,10 @@ function buildFocusedPrompt(
   const normalizedClean = normalizeTyposForTriage(rawMsg);
   const recentSymptom = findRecentSymptomFromHistory(hist, normalizedClean);
   const moodNote = detectHumanMoodAndUrgency(normalizedClean);
-  const recentTurns = (hist || [])
-    .slice(-8)
-    .map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${normalizeTyposForTriage(String(h.text || ''))}`)
+  const cleanHist = dedupeRecentTurns(hist);
+  const recentTurns = cleanHist
+    .slice(-10)
+    .map((h) => `${h.sender === 'user' ? who : 'มีมี่'}: ${h.text}`)
     .filter(Boolean)
     .join('\n');
 
@@ -827,7 +857,7 @@ async function callSingleSpecialist(
 
       const r = await fetch(OPENROUTER_ENDPOINT, {
         method: 'POST',
-        signal: AbortSignal.timeout(9500),
+        signal: AbortSignal.timeout(5500),
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${rKey}`,
@@ -839,7 +869,7 @@ async function callSingleSpecialist(
           messages: img
             ? [{ role: 'user', content: userContent }]
             : [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
-          temperature: 0.82,
+          temperature: 0.85,
           max_tokens: maxTokens,
         }),
       });
@@ -997,7 +1027,7 @@ export async function POST(req: NextRequest) {
       const localHist = await readLocalUserHistory(lookupId);
       const storedHist = dbHist.length > 0 ? dbHist : localHist;
       if (storedHist.length > 0) {
-        combinedHistory = [...storedHist, ...passedHist];
+        combinedHistory = dedupeRecentTurns([...storedHist, ...passedHist]);
       }
     }
 
